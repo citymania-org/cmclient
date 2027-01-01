@@ -11,17 +11,15 @@
 #include "../livery.h"
 #include "../network/network_type.h"
 #include "../misc_cmd.h"
+#include "../newgrf_station.h"
 #include "../news_type.h"
 #include "../object_type.h"
 #include "../order_type.h"
-#include "../road_type.h"
 #include "../road_type.h"
 #include "../station_type.h"
 #include "../story_type.h"
 #include "../track_type.h"
 #include "../vehiclelist.h"
-
-enum StationClassID : uint16_t;
 
 namespace citymania {
 

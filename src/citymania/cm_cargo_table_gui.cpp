@@ -28,13 +28,13 @@ enum CargoOption {
 
 static void DrawPrice(Money amount, int left, int right, int top)
 {
-	DrawString(left, right, top, GetString(STR_FINANCES_POSITIVE_INCOME, amount), TC_FROMSTRING, SA_RIGHT);
+	DrawString(left, right, top, GetString(STR_FINANCES_POSITIVE_INCOME, amount), TextColour::FromString, AlignmentH::End);
 }
 
 void InvalidateCargosWindows(CompanyID cid)
 {
-	if (cid == _local_company) SetWindowDirty(WC_STATUS_BAR, 0);
-	SetWindowDirty(WC_CARGOS, cid);
+	if (cid == _local_company) SetWindowDirty(WindowClass::Statusbar, 0);
+	SetWindowDirty(WindowClass::WC_CARGOS, cid);
 }
 
 /** Cargos window handler. */
@@ -43,13 +43,13 @@ struct CargosWindow : Window {
 	CargoOption cargoPeriod;
 	CargosWindow(WindowDesc &desc, WindowNumber window_number) : Window(desc) {
 		this->InitNested(window_number);
-		this->owner = (Owner)this->window_number;
+		this->owner = this->window_number;
 		this->cargoPeriod = WID_CT_OPTION_CARGO_TOTAL;
 	}
 
 	std::string GetWidgetString(WidgetID widget, StringID stringid) const override {
 		if(widget != WID_CT_CAPTION) return this->Window::GetWidgetString(widget, stringid);
-		return GetString(CM_STR_TOOLBAR_CARGOS_CAPTION, (CompanyID)this->window_number, (CompanyID)this->window_number);
+		return GetString(CM_STR_TOOLBAR_CARGOS_CAPTION, this->window_number, this->window_number);
 	}
 
 	void OnClick([[maybe_unused]] Point pt, int widget, [[maybe_unused]] int click_count) override {
@@ -60,7 +60,7 @@ struct CargosWindow : Window {
 
 	virtual void UpdateWidgetSize([[maybe_unused]] WidgetID widget, [[maybe_unused]] Dimension &size, [[maybe_unused]] const Dimension &padding, [[maybe_unused]] Dimension &fill, [[maybe_unused]] Dimension &resize) override {
 		Dimension icon_size = this->GetMaxIconSize();
-		int line_height = std::max(GetCharacterHeight(FS_NORMAL), (int)icon_size.height);
+		int line_height = std::max(GetCharacterHeight(FontSize::Normal), (int)icon_size.height);
 		int icon_space = icon_size.width + ScaleGUITrad(CT_ICON_MARGIN);
 		switch(widget) {
 			case WID_CT_HEADER_AMOUNT:
@@ -79,14 +79,14 @@ struct CargosWindow : Window {
 		switch(widget) {
 			case WID_CT_HEADER_AMOUNT:
 			case WID_CT_HEADER_INCOME:
-				size.height = GetCharacterHeight(FS_NORMAL);
+				size.height = GetCharacterHeight(FontSize::Normal);
 				break;
 			case WID_CT_HEADER_CARGO:
 				break;
 			case WID_CT_AMOUNT:
 			case WID_CT_INCOME:
 			case WID_CT_LIST:
-				size.height = _sorted_standard_cargo_specs.size() * line_height + CT_LINESPACE + GetCharacterHeight(FS_NORMAL);
+				size.height = _sorted_standard_cargo_specs.size() * line_height + CT_LINESPACE + GetCharacterHeight(FontSize::Normal);
 				break;
 		}
 		size.width += padding.width;
@@ -104,23 +104,23 @@ struct CargosWindow : Window {
 	}
 
 	void DrawWidget(const Rect &r, int widget) const override {
-		const Company *c = Company::Get((CompanyID)this->window_number);
+		const Company *c = Company::Get(this->window_number);
 		uint32 sum_cargo_amount = 0;
 		Money sum_cargo_income = 0;
 		int y = r.top;
 		Dimension max_icon_size = this->GetMaxIconSize();
-		int line_height = std::max(GetCharacterHeight(FS_NORMAL), (int)(max_icon_size.height));
+		int line_height = std::max(GetCharacterHeight(FontSize::Normal), (int)(max_icon_size.height));
 		int icon_space = max_icon_size.width + ScaleGUITrad(CT_ICON_MARGIN);
-		int text_y_ofs = (line_height - GetCharacterHeight(FS_NORMAL));
+		int text_y_ofs = (line_height - GetCharacterHeight(FontSize::Normal));
 
 		switch(widget){
 			case WID_CT_HEADER_CARGO:
 				break;
 			case WID_CT_HEADER_AMOUNT:
-				DrawString(r.left, r.right, y, CM_STR_TOOLBAR_CARGOS_HEADER_AMOUNT, TC_FROMSTRING, SA_RIGHT);
+				DrawString(r.left, r.right, y, CM_STR_TOOLBAR_CARGOS_HEADER_AMOUNT, TextColour::FromString, AlignmentH::End);
 				break;
 			case WID_CT_HEADER_INCOME:
-				DrawString(r.left, r.right, y, CM_STR_TOOLBAR_CARGOS_HEADER_INCOME, TC_FROMSTRING, SA_RIGHT);
+				DrawString(r.left, r.right, y, CM_STR_TOOLBAR_CARGOS_HEADER_INCOME, TextColour::FromString, AlignmentH::End);
 				break;
 
 			case WID_CT_LIST: {
@@ -149,13 +149,13 @@ struct CargosWindow : Window {
 					auto &economy = (this->cargoPeriod == WID_CT_OPTION_CARGO_MONTH ? c->old_economy[0] : c->cur_economy);
 					sum_cargo_amount += economy.delivered_cargo[cs->Index()];
 
-					DrawString(r.left, r.right, y + text_y_ofs, GetString(CM_STR_TOOLBAR_CARGOS_UNITS, economy.delivered_cargo[cs->Index()]), TC_FROMSTRING, SA_RIGHT); //cargo amount in pcs
+					DrawString(r.left, r.right, y + text_y_ofs, GetString(CM_STR_TOOLBAR_CARGOS_UNITS, economy.delivered_cargo[cs->Index()]), TextColour::FromString, AlignmentH::End); //cargo amount in pcs
 					y += line_height;
 				}
 
 				GfxFillRect(r.left, y + 1, r.right, y + 1, PC_BLACK);
 				y += CT_LINESPACE;
-				DrawString(r.left, r.right, y, GetString(CM_STR_TOOLBAR_CARGOS_UNITS_TOTAL, sum_cargo_amount), TC_FROMSTRING, SA_RIGHT);
+				DrawString(r.left, r.right, y, GetString(CM_STR_TOOLBAR_CARGOS_UNITS_TOTAL, sum_cargo_amount), TextColour::FromString, AlignmentH::End);
 				break;
 
 			case WID_CT_INCOME:
@@ -178,30 +178,30 @@ struct CargosWindow : Window {
 
 static const NWidgetPart _nested_cargos_widgets[] = {
 	NWidget(NWID_HORIZONTAL),
-		NWidget(WWT_CLOSEBOX, COLOUR_GREY),
-		NWidget(WWT_CAPTION, COLOUR_GREY, WID_CT_CAPTION),
-		NWidget(WWT_SHADEBOX, COLOUR_GREY),
-		NWidget(WWT_STICKYBOX, COLOUR_GREY),
+		NWidget(WWT_CLOSEBOX, Colours::Grey),
+		NWidget(WWT_CAPTION, Colours::Grey, WID_CT_CAPTION),
+		NWidget(WWT_SHADEBOX, Colours::Grey),
+		NWidget(WWT_STICKYBOX, Colours::Grey),
 	EndContainer(),
-	NWidget(WWT_PANEL, COLOUR_GREY), SetResize(1, 1),
+	NWidget(WWT_PANEL, Colours::Grey), SetResize(1, 1),
 		NWidget(NWID_HORIZONTAL), SetPadding(WidgetDimensions::scaled.framerect.top, WidgetDimensions::scaled.framerect.right, WidgetDimensions::scaled.framerect.bottom, WidgetDimensions::scaled.framerect.left), SetPIP(0, 9, 0),
-			NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, WID_CT_HEADER_CARGO), SetFill(1, 0), SetPadding(2,2,2,2), SetStringTip(CM_STR_TOOLBAR_CARGOS_HEADER_CARGO, CM_STR_TOOLBAR_CARGOS_HEADER_CARGO),
-			NWidget(WWT_TEXT, INVALID_COLOUR, WID_CT_HEADER_AMOUNT), SetMinimalSize(108, 16), SetFill(1, 0), SetPadding(2,2,2,2),
-			NWidget(WWT_TEXT, INVALID_COLOUR, WID_CT_HEADER_INCOME), SetMinimalSize(108, 16), SetFill(1, 0), SetPadding(2,2,2,2),
+			NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_CT_HEADER_CARGO), SetFill(1, 0), SetPadding(2,2,2,2), SetStringTip(CM_STR_TOOLBAR_CARGOS_HEADER_CARGO, CM_STR_TOOLBAR_CARGOS_HEADER_CARGO),
+			NWidget(WWT_TEXT, Colours::Invalid, WID_CT_HEADER_AMOUNT), SetMinimalSize(108, 16), SetFill(1, 0), SetPadding(2,2,2,2),
+			NWidget(WWT_TEXT, Colours::Invalid, WID_CT_HEADER_INCOME), SetMinimalSize(108, 16), SetFill(1, 0), SetPadding(2,2,2,2),
 		EndContainer(),
 	EndContainer(),
-	NWidget(WWT_PANEL, COLOUR_GREY), SetResize(1, 1),
+	NWidget(WWT_PANEL, Colours::Grey), SetResize(1, 1),
 		NWidget(NWID_HORIZONTAL), SetPadding(WidgetDimensions::scaled.framerect.top, WidgetDimensions::scaled.framerect.right, WidgetDimensions::scaled.framerect.bottom, WidgetDimensions::scaled.framerect.left), SetPIP(0, 9, 0),
-			NWidget(WWT_EMPTY, INVALID_COLOUR, WID_CT_LIST),SetFill(1, 0), SetPadding(2,2,2,2), SetResize(1, 1),
-			NWidget(WWT_EMPTY, INVALID_COLOUR, WID_CT_AMOUNT),SetMinimalSize(108, 0),SetFill(1, 0), SetPadding(2,2,2,2), SetResize(1, 1),
-			NWidget(WWT_EMPTY, INVALID_COLOUR, WID_CT_INCOME),SetMinimalSize(108, 0),SetFill(1, 0), SetPadding(2,2,2,2), SetResize(1, 1),
+			NWidget(WWT_EMPTY, Colours::Invalid, WID_CT_LIST),SetFill(1, 0), SetPadding(2,2,2,2), SetResize(1, 1),
+			NWidget(WWT_EMPTY, Colours::Invalid, WID_CT_AMOUNT),SetMinimalSize(108, 0),SetFill(1, 0), SetPadding(2,2,2,2), SetResize(1, 1),
+			NWidget(WWT_EMPTY, Colours::Invalid, WID_CT_INCOME),SetMinimalSize(108, 0),SetFill(1, 0), SetPadding(2,2,2,2), SetResize(1, 1),
 		EndContainer(),
 	EndContainer(),
 };
 
 static WindowDesc _cargos_desc(
-	WDP_AUTO, "cm_cargo_table", 0, 0,
-	WC_CARGOS, WC_NONE,
+	WindowPosition::Automatic, "cm_cargo_table", 0, 0,
+	WindowClass::WC_CARGOS, WindowClass::None,
 	WindowDefaultFlag::Construction,
 	_nested_cargos_widgets
 );

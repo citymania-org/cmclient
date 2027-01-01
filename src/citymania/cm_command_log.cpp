@@ -5,6 +5,7 @@
 #include "cm_bitstream.hpp"
 
 #include "../command_type.h"
+#include "../command_func.h"
 #include "../network/network_internal.h"
 #include "../network/network_server.h"
 #include "../console_func.h"
@@ -56,7 +57,7 @@ void ExecuteFakeCommands(TimerGameTick::TickCounter counter) {
         auto &x = _fake_commands.front();
 
         auto cmd_name = GetCommandName(x.cp.cmd);
-        fprintf(stderr, "Executing command: %.*s(%u) company=%u ... ", static_cast<int>(cmd_name.length()), cmd_name.data(), x.cp.cmd, static_cast<uint>(x.cp.company.base()));
+        fprintf(stderr, "Executing command: %.*s(%u) company=%u ... ", static_cast<int>(cmd_name.length()), cmd_name.data(), to_underlying(x.cp.cmd), static_cast<uint>(x.cp.company.base()));
         if (x.res == 0) {
             fprintf(stderr, "REJECTED\n");
             _fake_commands.pop();
@@ -69,7 +70,7 @@ void ExecuteFakeCommands(TimerGameTick::TickCounter counter) {
             x.cp.my_cmd = false;
 
             for (NetworkClientSocket *cs : NetworkClientSocket::Iterate()) {
-                if (cs->status >= NetworkClientSocket::STATUS_MAP) {
+                if (cs->status >= NetworkClientSocket::ClientStatus::Map) {
                     cs->outgoing_queue.push_back(x.cp);
                 }
             }

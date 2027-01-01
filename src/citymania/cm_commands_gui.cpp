@@ -200,7 +200,7 @@ bool novahost() {
 void IniLoginInitiate(){
 	if(_inilogin != NULL) return; //it was already set
 	_inilogin = new IniFile({CFG_LOGIN_KEY});
-	_inilogin->LoadFromDisk(CFG_LOGIN_FILE, BASE_DIR);
+	_inilogin->LoadFromDisk(CFG_LOGIN_FILE, Subdirectory::Base);
 	IniReloadLogin();
 }
 
@@ -216,7 +216,9 @@ void IniReloadLogin() {
 		if (str.empty()) {
 			str = GetString(CM_STR_LOGIN_WINDOW_NOT_SET);
 		}
-		strecpy(std::span(_inilogindata[i], lengthof(_inilogindata[i]) - 1), str);
+		size_t copy_len = std::min(str.size(), lengthof(_inilogindata[i]) - 1);
+		std::copy_n(str.data(), copy_len, _inilogindata[i]);
+		_inilogindata[i][copy_len] = '\0';
 	}
 }
 
@@ -593,7 +595,7 @@ public:
 	}
 
 	void OnFailure() override {
-		ShowErrorMessage(GetEncodedString(CM_STR_LOGIN_ERROR_SIGN_IN_FAILED), {}, WL_ERROR);
+		ShowErrorMessage(GetEncodedString(CM_STR_LOGIN_ERROR_SIGN_IN_FAILED), {}, WarningLevel::Error);
 	}
 
 	bool IsCancelled() const override {
@@ -604,7 +606,7 @@ public:
 		if(strlen(this->buf) == 4 && _networking){
 			NetworkClientSendChatToServer(fmt::format("!login {}", this->buf));
 		} else{
-			ShowErrorMessage(GetEncodedString(CM_STR_LOGIN_ERROR_BAD_INPUT), {}, WL_ERROR);
+			ShowErrorMessage(GetEncodedString(CM_STR_LOGIN_ERROR_BAD_INPUT), {}, WarningLevel::Error);
 		}
 		this->proccessing = false;
 	}
@@ -784,65 +786,65 @@ private:
 
 static const NWidgetPart _nested_login_window_widgets[] = {
 	NWidget(NWID_HORIZONTAL),
-		NWidget(WWT_CLOSEBOX, COLOUR_GREY),
-		NWidget(WWT_CAPTION, COLOUR_GREY), SetToolTip(CM_STR_LOGIN_WINDOW_CAPTION),
-		NWidget(WWT_SHADEBOX, COLOUR_GREY),
-		NWidget(WWT_DEFSIZEBOX, COLOUR_GREY),
-		NWidget(WWT_STICKYBOX, COLOUR_GREY),
+		NWidget(WWT_CLOSEBOX, Colours::Grey),
+		NWidget(WWT_CAPTION, Colours::Grey), SetToolTip(CM_STR_LOGIN_WINDOW_CAPTION),
+		NWidget(WWT_SHADEBOX, Colours::Grey),
+		NWidget(WWT_DEFSIZEBOX, Colours::Grey),
+		NWidget(WWT_STICKYBOX, Colours::Grey),
 	EndContainer(),
-	NWidget(WWT_PANEL, COLOUR_GREY), SetResize(1, 0),
+	NWidget(WWT_PANEL, Colours::Grey), SetResize(1, 0),
 		NWidget(NWID_VERTICAL, NWidContainerFlag::EqualSize), SetPadding(10),
 			//novapolis
 			NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
-				NWidget(WWT_TEXT, INVALID_COLOUR, LWW_USERNAME), SetToolTip(CM_STR_LOGIN_WINDOW_USERNAME),
+				NWidget(WWT_TEXT, Colours::Invalid, LWW_USERNAME), SetToolTip(CM_STR_LOGIN_WINDOW_USERNAME),
 				NWidget(NWID_SPACER), SetMinimalSize(20, 0),
-				NWidget(WWT_TEXT, INVALID_COLOUR, LWW_PASSWORD), SetToolTip(CM_STR_LOGIN_WINDOW_PASSWORD),
+				NWidget(WWT_TEXT, Colours::Invalid, LWW_PASSWORD), SetToolTip(CM_STR_LOGIN_WINDOW_PASSWORD),
 			EndContainer(),
 			NWidget(NWID_SPACER), SetMinimalSize(0, 5),
 			NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
-				NWidget(WWT_PUSHTXTBTN, COLOUR_BROWN, LWW_NOVAPOLIS_LOGIN), SetMinimalSize(60, 20), SetFill(1, 0),
+				NWidget(WWT_PUSHTXTBTN, Colours::Brown, LWW_NOVAPOLIS_LOGIN), SetMinimalSize(60, 20), SetFill(1, 0),
 				NWidget(NWID_SPACER), SetMinimalSize(20, 0),
-				NWidget(WWT_PUSHTXTBTN, COLOUR_BROWN, LWW_NOVAPOLIS_PW), SetMinimalSize(30, 20), SetFill(1, 0),
+				NWidget(WWT_PUSHTXTBTN, Colours::Brown, LWW_NOVAPOLIS_PW), SetMinimalSize(30, 20), SetFill(1, 0),
 			EndContainer(),
 			NWidget(NWID_SPACER), SetMinimalSize(0, 10),
-			NWidget(WWT_PUSHTXTBTN, COLOUR_PURPLE, LWW_NOVAPOLIS), SetMinimalSize(100, 30), SetFill(1, 0), SetStringTip(CM_STR_LOGIN_WINDOW_CITYMANIA, CM_STR_LOGIN_WINDOW_SIGN_IN_HELPTEXT),
+			NWidget(WWT_PUSHTXTBTN, Colours::Purple, LWW_NOVAPOLIS), SetMinimalSize(100, 30), SetFill(1, 0), SetStringTip(CM_STR_LOGIN_WINDOW_CITYMANIA, CM_STR_LOGIN_WINDOW_SIGN_IN_HELPTEXT),
 			NWidget(NWID_SPACER), SetMinimalSize(0, 10),
 			//n-ice
 			NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
-				NWidget(WWT_TEXT, INVALID_COLOUR, LWW_USERNAME), SetToolTip(CM_STR_LOGIN_WINDOW_USERNAME),
+				NWidget(WWT_TEXT, Colours::Invalid, LWW_USERNAME), SetToolTip(CM_STR_LOGIN_WINDOW_USERNAME),
 				NWidget(NWID_SPACER), SetMinimalSize(20, 0),
-				NWidget(WWT_TEXT, INVALID_COLOUR, LWW_PASSWORD), SetToolTip(CM_STR_LOGIN_WINDOW_PASSWORD),
+				NWidget(WWT_TEXT, Colours::Invalid, LWW_PASSWORD), SetToolTip(CM_STR_LOGIN_WINDOW_PASSWORD),
 			EndContainer(),
 			NWidget(NWID_SPACER), SetMinimalSize(0, 5),
 			NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
-				NWidget(WWT_PUSHTXTBTN, COLOUR_BROWN, LWW_NICE_LOGIN), SetMinimalSize(60, 20), SetFill(1, 0),
+				NWidget(WWT_PUSHTXTBTN, Colours::Brown, LWW_NICE_LOGIN), SetMinimalSize(60, 20), SetFill(1, 0),
 				NWidget(NWID_SPACER), SetMinimalSize(20, 0),
-				NWidget(WWT_PUSHTXTBTN, COLOUR_BROWN, LWW_NICE_PW), SetMinimalSize(30, 20), SetFill(1, 0),
+				NWidget(WWT_PUSHTXTBTN, Colours::Brown, LWW_NICE_PW), SetMinimalSize(30, 20), SetFill(1, 0),
 			EndContainer(),
 			NWidget(NWID_SPACER), SetMinimalSize(0, 10),
-			NWidget(WWT_PUSHTXTBTN, COLOUR_LIGHT_BLUE, LWW_NICE), SetMinimalSize(100, 30), SetFill(1, 0), SetStringTip(CM_STR_LOGIN_WINDOW_NICE, CM_STR_LOGIN_WINDOW_SIGN_IN_HELPTEXT),
+			NWidget(WWT_PUSHTXTBTN, Colours::LightBlue, LWW_NICE), SetMinimalSize(100, 30), SetFill(1, 0), SetStringTip(CM_STR_LOGIN_WINDOW_NICE, CM_STR_LOGIN_WINDOW_SIGN_IN_HELPTEXT),
 			NWidget(NWID_SPACER), SetMinimalSize(0, 10),
 			//btpro
 			NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
-				NWidget(WWT_TEXT, INVALID_COLOUR, LWW_USERNAME), SetToolTip(CM_STR_LOGIN_WINDOW_USERNAME),
+				NWidget(WWT_TEXT, Colours::Invalid, LWW_USERNAME), SetToolTip(CM_STR_LOGIN_WINDOW_USERNAME),
 				NWidget(NWID_SPACER), SetMinimalSize(20, 0),
-				NWidget(WWT_TEXT, INVALID_COLOUR, LWW_PASSWORD), SetToolTip(CM_STR_LOGIN_WINDOW_PASSWORD),
+				NWidget(WWT_TEXT, Colours::Invalid, LWW_PASSWORD), SetToolTip(CM_STR_LOGIN_WINDOW_PASSWORD),
 			EndContainer(),
 			NWidget(NWID_SPACER), SetMinimalSize(0, 5),
 			NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
-				NWidget(WWT_PUSHTXTBTN, COLOUR_BROWN, LWW_BTPRO_LOGIN), SetMinimalSize(60, 20), SetFill(1, 0),
+				NWidget(WWT_PUSHTXTBTN, Colours::Brown, LWW_BTPRO_LOGIN), SetMinimalSize(60, 20), SetFill(1, 0),
 				NWidget(NWID_SPACER), SetMinimalSize(20, 0),
-				NWidget(WWT_PUSHTXTBTN, COLOUR_BROWN, LWW_BTPRO_PW), SetMinimalSize(30, 20), SetFill(1, 0),
+				NWidget(WWT_PUSHTXTBTN, Colours::Brown, LWW_BTPRO_PW), SetMinimalSize(30, 20), SetFill(1, 0),
 			EndContainer(),
 			NWidget(NWID_SPACER), SetMinimalSize(0, 10),
-			NWidget(WWT_PUSHTXTBTN, COLOUR_ORANGE, LWW_BTPRO), SetMinimalSize(100, 30), SetFill(1, 0), SetStringTip(CM_STR_LOGIN_WINDOW_BTPRO, CM_STR_LOGIN_WINDOW_SIGN_IN_HELPTEXT),
+			NWidget(WWT_PUSHTXTBTN, Colours::Orange, LWW_BTPRO), SetMinimalSize(100, 30), SetFill(1, 0), SetStringTip(CM_STR_LOGIN_WINDOW_BTPRO, CM_STR_LOGIN_WINDOW_SIGN_IN_HELPTEXT),
 		EndContainer(),
 	EndContainer(),
 };
 
 static WindowDesc _login_window_desc(
-	WDP_CENTER, "cm_commands", 0, 0,
-	CM_WC_LOGIN_WINDOW, WC_NONE,
+	WindowPosition::Center, "cm_commands", 0, 0,
+	WindowClass::CM_WC_LOGIN_WINDOW, WindowClass::None,
 	WindowDefaultFlag::Construction,
 	_nested_login_window_widgets
 );
@@ -850,7 +852,7 @@ static WindowDesc _login_window_desc(
 void ShowLoginWindow()
 {
 	IniLoginInitiate();
-	CloseWindowByClass(CM_WC_LOGIN_WINDOW);
+	CloseWindowByClass(WindowClass::CM_WC_LOGIN_WINDOW);
 	AllocateWindowDescFront<LoginWindow>(_login_window_desc, 0);
 }
 

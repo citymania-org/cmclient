@@ -28,7 +28,7 @@
 
 static const auto NETWORK_COORDINATOR_DELAY_BETWEEN_UPDATES = std::chrono::seconds(30); ///< How many time between updates the server sends to the Game Coordinator.
 ClientNetworkCoordinatorSocketHandler _network_coordinator_client; ///< The connection to the Game Coordinator.
-ConnectionType _network_server_connection_type = CONNECTION_TYPE_UNKNOWN; ///< What type of connection the Game Coordinator detected we are on.
+ConnectionType _network_server_connection_type = ConnectionType::Unknown; ///< What type of connection the Game Coordinator detected we are on.
 std::string _network_server_invite_code = ""; ///< Our invite code as indicated by the Game Coordinator.
 
 /** Connect to a game server by IP:port. */
@@ -124,27 +124,27 @@ public:
 	}
 };
 
-bool ClientNetworkCoordinatorSocketHandler::Receive_GC_ERROR(Packet &p)
+bool ClientNetworkCoordinatorSocketHandler::ReceiveGameCoordinatorError(Packet &p)
 {
-	NetworkCoordinatorErrorType error = (NetworkCoordinatorErrorType)p.Recv_uint8();
+	NetworkCoordinatorErrorType error = static_cast<NetworkCoordinatorErrorType>(p.Recv_uint8());
 	std::string detail = p.Recv_string(NETWORK_ERROR_DETAIL_LENGTH);
-	Debug(net, 9, "Coordinator::Receive_GC_ERROR({}, {})", error, detail);
+	Debug(Facility::Net, Severity::Trace3, "Coordinator::ReceiveGameCoordinatorError({}, {})", error, detail);
 
 	switch (error) {
-		case NETWORK_COORDINATOR_ERROR_UNKNOWN:
+		case NetworkCoordinatorErrorType::Unknown:
 			this->CloseConnection();
 			return false;
 
-		case NETWORK_COORDINATOR_ERROR_REGISTRATION_FAILED:
-			ShowErrorMessage(GetEncodedString(STR_NETWORK_ERROR_COORDINATOR_REGISTRATION_FAILED), {}, WL_ERROR);
+		case NetworkCoordinatorErrorType::RegistrationFailed:
+			ShowErrorMessage(GetEncodedString(STR_NETWORK_ERROR_COORDINATOR_REGISTRATION_FAILED), {}, WarningLevel::Error);
 
 			/* To prevent that we constantly try to reconnect, switch to local game. */
-			_settings_client.network.server_game_type = SERVER_GAME_TYPE_LOCAL;
+			_settings_client.network.server_game_type = ServerGameType::Local;
 
 			this->CloseConnection();
 			return false;
 
-		case NETWORK_COORDINATOR_ERROR_INVALID_INVITE_CODE: {
+		case NetworkCoordinatorErrorType::InvalidInviteCode: {
 			auto connecter_pre_it = this->connecter_pre.find(detail);
 			if (connecter_pre_it != this->connecter_pre.end()) {
 				connecter_pre_it->second->SetFailure();
@@ -153,43 +153,43 @@ bool ClientNetworkCoordinatorSocketHandler::Receive_GC_ERROR(Packet &p)
 
 			/* Mark the server as offline. */
 			NetworkGame *item = NetworkGameListAddItem(detail);
-			item->status = NGLS_OFFLINE;
+			item->status = NetworkGameStatus::Offline;
 
 			UpdateNetworkGameWindow();
 			return true;
 		}
 
-		case NETWORK_COORDINATOR_ERROR_REUSE_OF_INVITE_CODE:
-			ShowErrorMessage(GetEncodedString(STR_NETWORK_ERROR_COORDINATOR_REUSE_OF_INVITE_CODE), {}, WL_ERROR);
+		case NetworkCoordinatorErrorType::ReuseOfInviteCode:
+			ShowErrorMessage(GetEncodedString(STR_NETWORK_ERROR_COORDINATOR_REUSE_OF_INVITE_CODE), {}, WarningLevel::Error);
 
 			/* To prevent that we constantly battle for the same invite-code, switch to local game. */
-			_settings_client.network.server_game_type = SERVER_GAME_TYPE_LOCAL;
+			_settings_client.network.server_game_type = ServerGameType::Local;
 
 			this->CloseConnection();
 			return false;
 
 		default:
-			Debug(net, 0, "Invalid error type {} received from Game Coordinator", error);
+			Debug(Facility::Net, Severity::Critical, "Invalid error type {} received from Game Coordinator", error);
 			this->CloseConnection();
 			return false;
 	}
 }
 
-bool ClientNetworkCoordinatorSocketHandler::Receive_GC_REGISTER_ACK(Packet &p)
+bool ClientNetworkCoordinatorSocketHandler::ReceiveGameCoordinatorRegisterAck(Packet &p)
 {
 	/* Schedule sending an update. */
 	this->next_update = std::chrono::steady_clock::now();
 
 	_settings_client.network.server_invite_code = p.Recv_string(NETWORK_INVITE_CODE_LENGTH);
 	_settings_client.network.server_invite_code_secret = p.Recv_string(NETWORK_INVITE_CODE_SECRET_LENGTH);
-	_network_server_connection_type = (ConnectionType)p.Recv_uint8();
-	Debug(net, 9, "Coordinator::Receive_GC_REGISTER_ACK({}, {})", _settings_client.network.server_invite_code, _network_server_connection_type);
+	_network_server_connection_type = static_cast<ConnectionType>(p.Recv_uint8());
+	Debug(Facility::Net, Severity::Trace3, "Coordinator::ReceiveGameCoordinatorRegisterAck({}, {})", _settings_client.network.server_invite_code, _network_server_connection_type);
 
-	if (_network_server_connection_type == CONNECTION_TYPE_ISOLATED) {
+	if (_network_server_connection_type == ConnectionType::Isolated) {
 		ShowErrorMessage(
 			GetEncodedString(STR_NETWORK_ERROR_COORDINATOR_ISOLATED),
 			GetEncodedString(STR_NETWORK_ERROR_COORDINATOR_ISOLATED_DETAIL),
-			WL_ERROR);
+			WarningLevel::Error);
 	}
 
 	/* Users can change the invite code in the settings, but this has no effect
@@ -199,46 +199,46 @@ bool ClientNetworkCoordinatorSocketHandler::Receive_GC_REGISTER_ACK(Packet &p)
 	 * attempt to re-use when registering again. */
 	_network_server_invite_code = _settings_client.network.server_invite_code;
 
-	SetWindowDirty(WC_CLIENT_LIST, 0);
+	SetWindowDirty(WindowClass::NetworkClientList, 0);
 
 	if (_network_dedicated) {
-		std::string connection_type;
+		std::string_view connection_type;
 		switch (_network_server_connection_type) {
-			case CONNECTION_TYPE_ISOLATED: connection_type = "Remote players can't connect"; break;
-			case CONNECTION_TYPE_DIRECT:   connection_type = "Public"; break;
-			case CONNECTION_TYPE_STUN:     connection_type = "Behind NAT"; break;
-			case CONNECTION_TYPE_TURN:     connection_type = "Via relay"; break;
+			case ConnectionType::Isolated: connection_type = "Remote players can't connect"; break;
+			case ConnectionType::Direct: connection_type = "Public"; break;
+			case ConnectionType::Stun: connection_type = "Behind NAT"; break;
+			case ConnectionType::Turn: connection_type = "Via relay"; break;
 
-			case CONNECTION_TYPE_UNKNOWN: // Never returned from Game Coordinator.
+			case ConnectionType::Unknown: // Never returned from Game Coordinator.
 			default: connection_type = "Unknown"; break; // Should never happen, but don't fail if it does.
 		}
 
-		std::string game_type;
+		std::string_view game_type;
 		switch (_settings_client.network.server_game_type) {
-			case SERVER_GAME_TYPE_INVITE_ONLY: game_type = "Invite only"; break;
-			case SERVER_GAME_TYPE_PUBLIC: game_type = "Public"; break;
+			case ServerGameType::InviteOnly: game_type = "Invite only"; break;
+			case ServerGameType::Public: game_type = "Public"; break;
 
-			case SERVER_GAME_TYPE_LOCAL: // Impossible to register local servers.
+			case ServerGameType::Local: // Impossible to register local servers.
 			default: game_type = "Unknown"; break; // Should never happen, but don't fail if it does.
 		}
 
-		Debug(net, 3, "----------------------------------------");
-		Debug(net, 3, "Your server is now registered with the Game Coordinator:");
-		Debug(net, 3, "  Game type:       {}", game_type);
-		Debug(net, 3, "  Connection type: {}", connection_type);
-		Debug(net, 3, "  Invite code:     {}", _network_server_invite_code);
-		Debug(net, 3, "----------------------------------------");
+		Debug(Facility::Net, Severity::Notice, "----------------------------------------");
+		Debug(Facility::Net, Severity::Notice, "Your server is now registered with the Game Coordinator:");
+		Debug(Facility::Net, Severity::Notice, "  Game type:       {}", game_type);
+		Debug(Facility::Net, Severity::Notice, "  Connection type: {}", connection_type);
+		Debug(Facility::Net, Severity::Notice, "  Invite code:     {}", _network_server_invite_code);
+		Debug(Facility::Net, Severity::Notice, "----------------------------------------");
 	} else {
-		Debug(net, 3, "Game Coordinator registered our server with invite code '{}'", _network_server_invite_code);
+		Debug(Facility::Net, Severity::Notice, "Game Coordinator registered our server with invite code '{}'", _network_server_invite_code);
 	}
 
 	return true;
 }
 
-bool ClientNetworkCoordinatorSocketHandler::Receive_GC_LISTING(Packet &p)
+bool ClientNetworkCoordinatorSocketHandler::ReceiveGameCoordinatorListing(Packet &p)
 {
 	uint8_t servers = p.Recv_uint16();
-	Debug(net, 9, "Coordinator::Receive_GC_LISTING({})", servers);
+	Debug(Facility::Net, Severity::Trace3, "Coordinator::ReceiveGameCoordinatorListing({})", servers);
 
 	/* End of list; we can now remove all expired items from the list. */
 	if (servers == 0) {
@@ -259,7 +259,7 @@ bool ClientNetworkCoordinatorSocketHandler::Receive_GC_LISTING(Packet &p)
 		/* Check for compatibility with the client. */
 		CheckGameCompatibility(item->info);
 		/* Mark server as online. */
-		item->status = NGLS_ONLINE;
+		item->status = NetworkGameStatus::Online;
 		/* Mark the item as up-to-date. */
 		item->version = _network_game_list_version;
 	}
@@ -268,11 +268,11 @@ bool ClientNetworkCoordinatorSocketHandler::Receive_GC_LISTING(Packet &p)
 	return true;
 }
 
-bool ClientNetworkCoordinatorSocketHandler::Receive_GC_CONNECTING(Packet &p)
+bool ClientNetworkCoordinatorSocketHandler::ReceiveGameCoordinatorConnecting(Packet &p)
 {
 	std::string token = p.Recv_string(NETWORK_TOKEN_LENGTH);
 	std::string invite_code = p.Recv_string(NETWORK_INVITE_CODE_LENGTH);
-	Debug(net, 9, "Coordinator::Receive_GC_CONNECTING({}, {})", token, invite_code);
+	Debug(Facility::Net, Severity::Trace3, "Coordinator::ReceiveGameCoordinatorConnecting({}, {})", token, invite_code);
 
 	/* Find the connecter based on the invite code. */
 	auto connecter_pre_it = this->connecter_pre.find(invite_code);
@@ -288,22 +288,22 @@ bool ClientNetworkCoordinatorSocketHandler::Receive_GC_CONNECTING(Packet &p)
 	return true;
 }
 
-bool ClientNetworkCoordinatorSocketHandler::Receive_GC_CONNECT_FAILED(Packet &p)
+bool ClientNetworkCoordinatorSocketHandler::ReceiveGameCoordinatorConnectFailed(Packet &p)
 {
 	std::string token = p.Recv_string(NETWORK_TOKEN_LENGTH);
-	Debug(net, 9, "Coordinator::Receive_GC_CONNECT_FAILED({})", token);
+	Debug(Facility::Net, Severity::Trace3, "Coordinator::ReceiveGameCoordinatorConnectFailed({})", token);
 	this->CloseToken(token);
 
 	return true;
 }
 
-bool ClientNetworkCoordinatorSocketHandler::Receive_GC_DIRECT_CONNECT(Packet &p)
+bool ClientNetworkCoordinatorSocketHandler::ReceiveGameCoordinatorDirectConnect(Packet &p)
 {
 	std::string token = p.Recv_string(NETWORK_TOKEN_LENGTH);
 	uint8_t tracking_number = p.Recv_uint8();
 	std::string hostname = p.Recv_string(NETWORK_HOSTNAME_LENGTH);
 	uint16_t port = p.Recv_uint16();
-	Debug(net, 9, "Coordinator::Receive_GC_DIRECT_CONNECT({}, {}, {}, {})", token, tracking_number, hostname, port);
+	Debug(Facility::Net, Severity::Trace3, "Coordinator::ReceiveGameCoordinatorDirectConnect({}, {}, {}, {})", token, tracking_number, hostname, port);
 
 	/* Ensure all other pending connection attempts are killed. */
 	if (this->game_connecter != nullptr) {
@@ -315,17 +315,17 @@ bool ClientNetworkCoordinatorSocketHandler::Receive_GC_DIRECT_CONNECT(Packet &p)
 	return true;
 }
 
-bool ClientNetworkCoordinatorSocketHandler::Receive_GC_STUN_REQUEST(Packet &p)
+bool ClientNetworkCoordinatorSocketHandler::ReceiveGameCoordinatorStunRequest(Packet &p)
 {
 	std::string token = p.Recv_string(NETWORK_TOKEN_LENGTH);
-	Debug(net, 9, "Coordinator::Receive_GC_STUN_REQUEST({})", token);
+	Debug(Facility::Net, Severity::Trace3, "Coordinator::ReceiveGameCoordinatorStunRequest({})", token);
 
 	this->stun_handlers[token][AF_INET6] = ClientNetworkStunSocketHandler::Stun(token, AF_INET6);
 	this->stun_handlers[token][AF_INET] = ClientNetworkStunSocketHandler::Stun(token, AF_INET);
 	return true;
 }
 
-bool ClientNetworkCoordinatorSocketHandler::Receive_GC_STUN_CONNECT(Packet &p)
+bool ClientNetworkCoordinatorSocketHandler::ReceiveGameCoordinatorStunConnect(Packet &p)
 {
 	std::string token = p.Recv_string(NETWORK_TOKEN_LENGTH);
 	uint8_t tracking_number = p.Recv_uint8();
@@ -359,12 +359,12 @@ bool ClientNetworkCoordinatorSocketHandler::Receive_GC_STUN_CONNECT(Packet &p)
 	return true;
 }
 
-bool ClientNetworkCoordinatorSocketHandler::Receive_GC_NEWGRF_LOOKUP(Packet &p)
+bool ClientNetworkCoordinatorSocketHandler::ReceiveGameCoordinatorNewGRFLookup(Packet &p)
 {
 	this->newgrf_lookup_table_cursor = p.Recv_uint32();
 
 	uint16_t newgrfs = p.Recv_uint16();
-	Debug(net, 9, "Coordinator::Receive_GC_NEWGRF_LOOKUP({}, {})", this->newgrf_lookup_table_cursor, newgrfs);
+	Debug(Facility::Net, Severity::Trace3, "Coordinator::ReceiveGameCoordinatorNewGRFLookup({}, {})", this->newgrf_lookup_table_cursor, newgrfs);
 	for (; newgrfs> 0; newgrfs--) {
 		uint32_t index = p.Recv_uint32();
 		DeserializeGRFIdentifierWithName(p, this->newgrf_lookup_table[index]);
@@ -372,13 +372,13 @@ bool ClientNetworkCoordinatorSocketHandler::Receive_GC_NEWGRF_LOOKUP(Packet &p)
 	return true;
 }
 
-bool ClientNetworkCoordinatorSocketHandler::Receive_GC_TURN_CONNECT(Packet &p)
+bool ClientNetworkCoordinatorSocketHandler::ReceiveGameCoordinatorTurnConnect(Packet &p)
 {
 	std::string token = p.Recv_string(NETWORK_TOKEN_LENGTH);
 	uint8_t tracking_number = p.Recv_uint8();
 	std::string ticket = p.Recv_string(NETWORK_TOKEN_LENGTH);
 	std::string connection_string = p.Recv_string(NETWORK_HOSTNAME_PORT_LENGTH);
-	Debug(net, 9, "Coordinator::Receive_GC_TURN_CONNECT({}, {}, {}, {})", token, tracking_number, ticket, connection_string);
+	Debug(Facility::Net, Severity::Trace3, "Coordinator::ReceiveGameCoordinatorTurnConnect({}, {}, {}, {})", token, tracking_number, ticket, connection_string);
 
 	/* Ensure all other pending connection attempts are killed. */
 	if (this->game_connecter != nullptr) {
@@ -397,15 +397,15 @@ bool ClientNetworkCoordinatorSocketHandler::Receive_GC_TURN_CONNECT(Packet &p)
 		}
 
 		switch (_settings_client.network.use_relay_service) {
-			case URS_NEVER:
+			case UseRelayService::Never:
 				this->ConnectFailure(token, 0);
 				break;
 
-			case URS_ASK:
+			case UseRelayService::Ask:
 				ShowNetworkAskRelay(connecter_it->second.first, std::move(connection_string), std::move(token));
 				break;
 
-			case URS_ALLOW:
+			case UseRelayService::Allow:
 				this->StartTurnConnection(token);
 				break;
 		}
@@ -416,6 +416,10 @@ bool ClientNetworkCoordinatorSocketHandler::Receive_GC_TURN_CONNECT(Packet &p)
 	return true;
 }
 
+/**
+ * Perform the TURN connection with the given token.
+ * @param token The token for the connection.
+ */
 void ClientNetworkCoordinatorSocketHandler::StartTurnConnection(std::string_view token)
 {
 	auto turn_it = this->turn_handlers.find(token);
@@ -424,6 +428,7 @@ void ClientNetworkCoordinatorSocketHandler::StartTurnConnection(std::string_view
 	turn_it->second->Connect();
 }
 
+/** Connect to the coordinator. */
 void ClientNetworkCoordinatorSocketHandler::Connect()
 {
 	/* We are either already connected or are trying to connect. */
@@ -444,14 +449,14 @@ NetworkRecvStatus ClientNetworkCoordinatorSocketHandler::CloseConnection(bool er
 	this->CloseSocket();
 	this->connecting = false;
 
-	_network_server_connection_type = CONNECTION_TYPE_UNKNOWN;
+	_network_server_connection_type = ConnectionType::Unknown;
 	this->next_update = {};
 
 	this->CloseAllConnections();
 
-	SetWindowDirty(WC_CLIENT_LIST, 0);
+	SetWindowDirty(WindowClass::NetworkClientList, 0);
 
-	return NETWORK_RECV_STATUS_OKAY;
+	return NetworkRecvStatus::Okay;
 }
 
 /**
@@ -459,16 +464,16 @@ NetworkRecvStatus ClientNetworkCoordinatorSocketHandler::CloseConnection(bool er
  */
 void ClientNetworkCoordinatorSocketHandler::Register()
 {
-	_network_server_connection_type = CONNECTION_TYPE_UNKNOWN;
+	_network_server_connection_type = ConnectionType::Unknown;
 	this->next_update = {};
 
-	SetWindowDirty(WC_CLIENT_LIST, 0);
+	SetWindowDirty(WindowClass::NetworkClientList, 0);
 
 	this->Connect();
 
-	auto p = std::make_unique<Packet>(this, PACKET_COORDINATOR_SERVER_REGISTER);
+	auto p = std::make_unique<Packet>(this, PacketCoordinatorType::ServerRegister);
 	p->Send_uint8(NETWORK_COORDINATOR_VERSION);
-	p->Send_uint8(_settings_client.network.server_game_type);
+	p->Send_uint8(to_underlying(_settings_client.network.server_game_type));
 	p->Send_uint16(_settings_client.network.server_port);
 	if (_settings_client.network.server_invite_code.empty() || _settings_client.network.server_invite_code_secret.empty()) {
 		p->Send_string("");
@@ -478,7 +483,7 @@ void ClientNetworkCoordinatorSocketHandler::Register()
 		p->Send_string(_settings_client.network.server_invite_code_secret);
 	}
 
-	Debug(net, 9, "Coordinator::SendRegister({}, {}, {})", _settings_client.network.server_game_type, _settings_client.network.server_port, _settings_client.network.server_invite_code);
+	Debug(Facility::Net, Severity::Trace3, "Coordinator::SendRegister({}, {}, {})", _settings_client.network.server_game_type, _settings_client.network.server_port, _settings_client.network.server_invite_code);
 	this->SendPacket(std::move(p));
 }
 
@@ -487,13 +492,13 @@ void ClientNetworkCoordinatorSocketHandler::Register()
  */
 void ClientNetworkCoordinatorSocketHandler::SendServerUpdate()
 {
-	Debug(net, 6, "Sending server update to Game Coordinator");
+	Debug(Facility::Net, Severity::Debug2, "Sending server update to Game Coordinator");
 
-	auto p = std::make_unique<Packet>(this, PACKET_COORDINATOR_SERVER_UPDATE, TCP_MTU);
+	auto p = std::make_unique<Packet>(this, PacketCoordinatorType::ServerUpdate, TCP_MTU);
 	p->Send_uint8(NETWORK_COORDINATOR_VERSION);
 	SerializeNetworkGameInfo(*p, GetCurrentNetworkServerGameInfo(), this->next_update.time_since_epoch() != std::chrono::nanoseconds::zero());
 
-	Debug(net, 9, "Coordinator::SendServerUpdate()");
+	Debug(Facility::Net, Severity::Trace3, "Coordinator::SendServerUpdate()");
 	this->SendPacket(std::move(p));
 
 	this->next_update = std::chrono::steady_clock::now() + NETWORK_COORDINATOR_DELAY_BETWEEN_UPDATES;
@@ -508,13 +513,13 @@ void ClientNetworkCoordinatorSocketHandler::GetListing()
 
 	_network_game_list_version++;
 
-	auto p = std::make_unique<Packet>(this, PACKET_COORDINATOR_CLIENT_LISTING);
+	auto p = std::make_unique<Packet>(this, PacketCoordinatorType::ClientListing);
 	p->Send_uint8(NETWORK_COORDINATOR_VERSION);
 	p->Send_uint8(NETWORK_GAME_INFO_VERSION);
 	p->Send_string(_openttd_revision);
 	p->Send_uint32(this->newgrf_lookup_table_cursor);
 
-	Debug(net, 9, "Coordinator::SendGetListing({}, {})", _openttd_revision, this->newgrf_lookup_table_cursor);
+	Debug(Facility::Net, Severity::Trace3, "Coordinator::SendGetListing({}, {})", _openttd_revision, this->newgrf_lookup_table_cursor);
 	this->SendPacket(std::move(p));
 }
 
@@ -541,11 +546,11 @@ void ClientNetworkCoordinatorSocketHandler::ConnectToServer(std::string_view inv
 
 	this->Connect();
 
-	auto p = std::make_unique<Packet>(this, PACKET_COORDINATOR_CLIENT_CONNECT);
+	auto p = std::make_unique<Packet>(this, PacketCoordinatorType::ClientConnect);
 	p->Send_uint8(NETWORK_COORDINATOR_VERSION);
 	p->Send_string(invite_code);
 
-	Debug(net, 9, "Coordinator::SendConnectToClient({})", invite_code);
+	Debug(Facility::Net, Severity::Trace3, "Coordinator::SendConnectToClient({})", invite_code);
 	this->SendPacket(std::move(p));
 }
 
@@ -559,12 +564,12 @@ void ClientNetworkCoordinatorSocketHandler::ConnectFailure(std::string_view toke
 	/* Connecter will destroy itself. */
 	this->game_connecter = nullptr;
 
-	auto p = std::make_unique<Packet>(this, PACKET_COORDINATOR_SERCLI_CONNECT_FAILED);
+	auto p = std::make_unique<Packet>(this, PacketCoordinatorType::ServerOrClientConnectFailed);
 	p->Send_uint8(NETWORK_COORDINATOR_VERSION);
 	p->Send_string(token);
 	p->Send_uint8(tracking_number);
 
-	Debug(net, 9, "Coordinator::SendConnectFailure({}, {})", token, tracking_number);
+	Debug(Facility::Net, Severity::Trace3, "Coordinator::SendConnectFailure({}, {})", token, tracking_number);
 	this->SendPacket(std::move(p));
 
 	/* We do not close the associated connecter here yet, as the
@@ -576,6 +581,7 @@ void ClientNetworkCoordinatorSocketHandler::ConnectFailure(std::string_view toke
  * to the game server is established.
  * @param token Token of the connecter that succeeded.
  * @param sock The socket that the connecter can now use.
+ * @param address Address of the client that connected.
  */
 void ClientNetworkCoordinatorSocketHandler::ConnectSuccess(std::string_view token, SOCKET sock, NetworkAddress &address)
 {
@@ -586,15 +592,15 @@ void ClientNetworkCoordinatorSocketHandler::ConnectSuccess(std::string_view toke
 
 	if (_network_server) {
 		if (!ServerNetworkGameSocketHandler::ValidateClient(sock, address)) return;
-		Debug(net, 3, "[{}] Client connected from {} on frame {}", ServerNetworkGameSocketHandler::GetName(), address.GetHostname(), _frame_counter);
+		Debug(Facility::Net, Severity::Notice, "[{}] Client connected from {} on frame {}", ServerNetworkGameSocketHandler::GetName(), address.GetHostname(), _frame_counter);
 		ServerNetworkGameSocketHandler::AcceptConnection(sock, address);
 	} else {
 		/* The client informs the Game Coordinator about the success. The server
 		 * doesn't have to, as it is implied by the client telling. */
-		auto p = std::make_unique<Packet>(this, PACKET_COORDINATOR_CLIENT_CONNECTED);
+		auto p = std::make_unique<Packet>(this, PacketCoordinatorType::ClientConnected);
 		p->Send_uint8(NETWORK_COORDINATOR_VERSION);
 		p->Send_string(token);
-		Debug(net, 9, "Coordinator::SendConnectSuccess({})", token);
+		Debug(Facility::Net, Severity::Trace3, "Coordinator::SendConnectSuccess({})", token);
 		this->SendPacket(std::move(p));
 
 		/* Find the connecter; it can happen it no longer exist, in cases where
@@ -617,15 +623,18 @@ void ClientNetworkCoordinatorSocketHandler::ConnectSuccess(std::string_view toke
  *
  * This helps the Game Coordinator not to wait for a timeout on its end, but
  * rather react as soon as the client/server knows the result.
+ * @param token The token of the STUN connection attempt.
+ * @param family The used network family.
+ * @param result Whether the STUN was successful.
  */
 void ClientNetworkCoordinatorSocketHandler::StunResult(std::string_view token, uint8_t family, bool result)
 {
-	auto p = std::make_unique<Packet>(this, PACKET_COORDINATOR_SERCLI_STUN_RESULT);
+	auto p = std::make_unique<Packet>(this, PacketCoordinatorType::ServerOrClientStunResult);
 	p->Send_uint8(NETWORK_COORDINATOR_VERSION);
 	p->Send_string(token);
 	p->Send_uint8(family);
 	p->Send_bool(result);
-	Debug(net, 9, "Coordinator::SendStunResult({}, {}, {})", token, family, result);
+	Debug(Facility::Net, Severity::Trace3, "Coordinator::SendStunResult({}, {}, {})", token, family, result);
 	this->SendPacket(std::move(p));
 }
 
@@ -663,7 +672,7 @@ void ClientNetworkCoordinatorSocketHandler::CloseStunHandler(std::string_view to
  */
 void ClientNetworkCoordinatorSocketHandler::CloseTurnHandler(std::string_view token)
 {
-	CloseWindowByClass(WC_NETWORK_ASK_RELAY, NRWCD_HANDLED);
+	CloseWindowByClass(WindowClass::NetworkAskRelay, NRWCD_HANDLED);
 
 	auto turn_it = this->turn_handlers.find(token);
 	if (turn_it == this->turn_handlers.end()) return;
@@ -732,7 +741,7 @@ void ClientNetworkCoordinatorSocketHandler::CloseAllConnections()
 void ClientNetworkCoordinatorSocketHandler::SendReceive()
 {
 	/* Private games are not listed via the Game Coordinator. */
-	if (_network_server && _settings_client.network.server_game_type == SERVER_GAME_TYPE_LOCAL) {
+	if (_network_server && _settings_client.network.server_game_type == ServerGameType::Local) {
 		if (this->sock != INVALID_SOCKET) {
 			this->CloseConnection();
 		}
@@ -767,7 +776,7 @@ void ClientNetworkCoordinatorSocketHandler::SendReceive()
 			return;
 		}
 
-		Debug(net, 1, "Connection with Game Coordinator lost; reconnecting...");
+		Debug(Facility::Net, Severity::Error, "Connection with Game Coordinator lost; reconnecting...");
 		this->Register();
 		return;
 	}
@@ -775,7 +784,7 @@ void ClientNetworkCoordinatorSocketHandler::SendReceive()
 	last_attempt_backoff = 1;
 	first_reconnect = true;
 
-	if (_network_server && _network_server_connection_type != CONNECTION_TYPE_UNKNOWN && std::chrono::steady_clock::now() > this->next_update) {
+	if (_network_server && _network_server_connection_type != ConnectionType::Unknown && std::chrono::steady_clock::now() > this->next_update) {
 		this->SendServerUpdate();
 	}
 

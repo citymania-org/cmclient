@@ -12,34 +12,63 @@
 
 #include "misc/lrucache.hpp"
 #include "fontcache.h"
-#include "gfx_func.h"
-#include "core/math_func.hpp"
 
 #include <string_view>
+
+/**
+ * Container with information about a font.
+ */
+class Font {
+public:
+	FontSize fontsize = FontSize::End; ///< The font size.
+	ExtendedTextColour colour = TextColour::Invalid; ///< The text colour.
+
+	/**
+	 * Compare with another instance of this class.
+	 * @return The std::strong_ordering of the comparison.
+	 */
+	constexpr auto operator<=>(const Font &) const = default;
+
+	/**
+	 * Get the font cache of this font.
+	 * @return The font cache.
+	 */
+	inline FontCache &GetFontCache() const { return *FontCache::Get(this->fontsize); }
+};
 
 /**
  * Text drawing parameters, which can change while drawing a line, but are kept between multiple parts
  * of the same text, e.g. on line breaks.
  */
-struct FontState {
-	FontSize fontsize;       ///< Current font size.
-	TextColour cur_colour;   ///< Current text colour.
-	std::vector<TextColour> colour_stack; ///< Stack of colours to assist with colour switching.
+class FontState : public Font {
+public:
+	std::vector<ExtendedTextColour> colour_stack; ///< Stack of colours to assist with colour switching.
 
-	FontState() : fontsize(FS_END), cur_colour(TC_INVALID) {}
-	FontState(TextColour colour, FontSize fontsize) : fontsize(fontsize), cur_colour(colour) {}
+	/** Create the font state with an invalid state. */
+	FontState() = default;
 
+	/**
+	 * Create the font state.
+	 * @param colour The colour of the font.
+	 * @param fontsize The size of the font.
+	 */
+	FontState(FontSize fontsize, ExtendedTextColour colour) : Font(fontsize, colour) {}
+
+	/**
+	 * Compare with another instance of this class.
+	 * @return The std::strong_ordering of the comparison.
+	 */
 	auto operator<=>(const FontState &) const = default;
 
 	/**
 	 * Switch to new colour \a c.
 	 * @param c New colour to use.
 	 */
-	inline void SetColour(TextColour c)
+	inline void SetColour(ExtendedTextColour c)
 	{
-		// assert(((c & TC_COLOUR_MASK) >= TC_BLUE && (c & TC_COLOUR_MASK) <= TC_BLACK) || (c & TC_COLOUR_MASK) == TC_INVALID);  CM seems redundant and crashes custom colors (in graphs)
-		// assert((c & (TC_COLOUR_MASK | TC_FLAGS_MASK)) == c);  TODO may or may not be redundant as well
-		if ((this->cur_colour & TC_FORCED) == 0) this->cur_colour = c;
+		// assert((c.colour >= TextColour::Begin && c.colour < TextColour::End) || c.colour == TextColour::Invalid); // CM seems redundant and crashes custom colors (in graphs)
+		// assert(!c.flags.Test(ExtendedTextColourFlag::IsPaletteColour));
+		if (!this->colour.flags.Test(ExtendedTextColourFlag::Forced)) this->colour = c;
 	}
 
 	/**
@@ -57,7 +86,7 @@ struct FontState {
 	 */
 	inline void PushColour()
 	{
-		colour_stack.push_back(this->cur_colour);
+		colour_stack.push_back(this->colour);
 	}
 
 	/**
@@ -81,35 +110,40 @@ template <typename T> struct std::hash<std::vector<T>> {
 	}
 };
 
+/** Instantiation of a hash for an ExtendedTextColour. */
+template <> struct std::hash<ExtendedTextColour> {
+	/**
+	 * Hash the text colour.
+	 * @param tc The colour to hash.
+	 * @return The hashed value.
+	 */
+	std::size_t operator()(const ExtendedTextColour &tc) const noexcept
+	{
+		size_t h1 = std::hash<TextColour>{}(tc.colour);
+		size_t h2 = std::hash<uint8_t>{}(tc.flags.base());
+		return h1 ^ (h2 << 1);
+	}
+};
+
 template <> struct std::hash<FontState> {
 	std::size_t operator()(const FontState &state) const noexcept
 	{
 		size_t h1 = std::hash<FontSize>{}(state.fontsize);
-		size_t h2 = std::hash<TextColour>{}(state.cur_colour);
-		size_t h3 = std::hash<std::vector<TextColour>>{}(state.colour_stack);
+		size_t h2 = std::hash<ExtendedTextColour>{}(state.colour);
+		size_t h3 = std::hash<std::vector<ExtendedTextColour>>{}(state.colour_stack);
 		return h1 ^ (h2 << 1) ^ (h3 << 2);
 	}
 };
 
-/**
- * Container with information about a font.
- */
-class Font {
-public:
-	FontCache *fc;     ///< The font we are using.
-	TextColour colour; ///< The colour this font has to be.
-
-	Font(FontSize size, TextColour colour);
-};
-
-/** Mapping from index to font. The pointer is owned by FontColourMap. */
-using FontMap = std::vector<std::pair<int, Font *>>;
+/** Mapping from index to font. */
+using FontMap = std::vector<std::pair<int, Font>>;
 
 /**
  * Interface to glue fallback and normal layouter into one.
  */
 class ParagraphLayouter {
 public:
+	/** Ensure the destructor of the sub classes are called as well. */
 	virtual ~ParagraphLayouter() = default;
 
 	/** Position of a glyph within a VisualRun. */
@@ -119,36 +153,108 @@ public:
 		int16_t right; ///< Right-most position of glyph.
 		int16_t top; ///< Top-most position of glyph.
 
-		constexpr inline Position(int16_t left, int16_t right, int16_t top) : left(left), right(right), top(top) { }
+		constexpr Position(int16_t left, int16_t right, int16_t top) : left(left), right(right), top(top) { }
 
-		/** Conversion from a single point to a Position. */
-		constexpr inline Position(const Point &pt) : left(pt.x), right(pt.x), top(pt.y) { }
+		/**
+		 * Conversion from a single point to a Position.
+		 * @param pt The point to create the position for.
+		 */
+		constexpr Position(const Point &pt) : left(pt.x), right(pt.x), top(pt.y) { }
 	};
 
 	/** Visual run contains data about the bit of text with the same font. */
 	class VisualRun {
 	public:
+		/** Ensure the destructor of the sub classes are called as well. */
 		virtual ~VisualRun() = default;
-		virtual const Font *GetFont() const = 0;
-		virtual int GetGlyphCount() const = 0;
+
+		/**
+		 * Get the font.
+		 * @return The font used for this run.
+		 */
+		virtual const Font &GetFont() const = 0;
+
+		/**
+		 * Get the number of glyphs.
+		 * @return The number of glyphs for this run.
+		 */
+		virtual size_t GetGlyphCount() const = 0;
+
+		/**
+		 * Get the glyphs to draw.
+		 * @return The glyphs.
+		 */
 		virtual std::span<const GlyphID> GetGlyphs() const = 0;
+
+		/**
+		 * Get the positions for each of the glyphs.
+		 * @return The glyph positions.
+		 */
 		virtual std::span<const Position> GetPositions() const = 0;
+
+		/**
+		 * Get the font leading, or distance between the baselines of consecutive lines.
+		 * @return The leading in pixels.
+		 */
 		virtual int GetLeading() const = 0;
+
+		/**
+		 * The offset for each of the glyphs to the character run that was passed to the #Layouter.
+		 * @return The offsets.
+		 */
 		virtual std::span<const int> GetGlyphToCharMap() const = 0;
 	};
 
 	/** A single line worth of VisualRuns. */
 	class Line {
 	public:
+		/** Ensure the destructor of the sub classes are called as well. */
 		virtual ~Line() = default;
+
+		/**
+		 * Get the font leading, or distance between the baselines of consecutive lines.
+		 * @return The leading in pixels, which is generally the maximum of all runs..
+		 */
 		virtual int GetLeading() const = 0;
+
+		/**
+		 * Get the width of this line.
+		 * @return The width of the line.
+		 */
 		virtual int GetWidth() const = 0;
-		virtual int CountRuns() const = 0;
-		virtual const VisualRun &GetVisualRun(int run) const = 0;
+
+		/**
+		 * Get the number of runs in this line.
+		 * @return The number of runs.
+		 */
+		virtual size_t CountRuns() const = 0;
+
+		/**
+		 * Get a reference to the given run.
+		 * @param run The index into the runs.
+		 * @return The reference to the run.
+		 */
+		virtual const VisualRun &GetVisualRun(size_t run) const = 0;
+
+		/**
+		 * Get the number of elements the given character occupies in the underlying text buffer of the Layouter.
+		 * Many use UTF-16 internally, meaning a character larger than MAX_UINT16 occupies two places in its buffer.
+		 * @param c The character to get the length for.
+		 * @return The length.
+		 */
 		virtual int GetInternalCharLength(char32_t c) const = 0;
 	};
 
+	/**
+	 * Reset the position to the start of the paragraph.
+	 */
 	virtual void Reflow() = 0;
+
+	/**
+	 * Construct a new line with a maximum width.
+	 * @param max_width The maximum width of the string.
+	 * @return A Line, or \c nullptr when at the end of the paragraph.
+	 */
 	virtual std::unique_ptr<const Line> NextLine(int max_width) = 0;
 };
 
@@ -187,7 +293,7 @@ class Layouter : public std::vector<const ParagraphLayouter::Line *> {
 public:
 	/** Item in the linecache */
 	struct LineCacheItem {
-		/* Due to the type of data in the buffer differing depending on the Layouter, we need to pass our own deleter routine. */
+		/** Due to the type of data in the buffer differing depending on the Layouter, we need to pass our own deleter routine. */
 		using Buffer = std::unique_ptr<void, void(*)(void *)>;
 		/* Stuff that cannot be freed until the ParagraphLayout is freed */
 		Buffer buffer{nullptr, [](void *){}}; ///< Accessed by our ParagraphLayout::nextLine.
@@ -205,12 +311,8 @@ private:
 
 	static LineCacheItem &GetCachedParagraphLayout(std::string_view str, const FontState &state);
 
-	using FontColourMap = std::map<TextColour, std::unique_ptr<Font>>;
-	static FontColourMap fonts[FS_END];
 public:
-	static Font *GetFont(FontSize size, TextColour colour);
-
-	Layouter(std::string_view str, int maxw = INT32_MAX, FontSize fontsize = FS_NORMAL);
+	Layouter(std::string_view str, int maxw = INT32_MAX, FontSize fontsize = FontSize::Normal);
 	Dimension GetBounds();
 	ParagraphLayouter::Position GetCharPosition(std::string_view::const_iterator ch) const;
 	ptrdiff_t GetCharAtPosition(int x, size_t line_index) const;
@@ -220,8 +322,8 @@ public:
 	static void ResetLineCache();
 };
 
-ParagraphLayouter::Position GetCharPosInString(std::string_view str, size_t pos, FontSize start_fontsize = FS_NORMAL);
-ptrdiff_t GetCharAtPosition(std::string_view str, int x, FontSize start_fontsize = FS_NORMAL);
+ParagraphLayouter::Position GetCharPosInString(std::string_view str, size_t pos, FontSize start_fontsize = FontSize::Normal);
+ptrdiff_t GetCharAtPosition(std::string_view str, int x, FontSize start_fontsize = FontSize::Normal);
 
 template <> struct std::hash<Layouter::LineCacheQuery> {
 	std::size_t operator()(const Layouter::LineCacheQuery &state) const noexcept

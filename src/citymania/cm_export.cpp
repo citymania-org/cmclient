@@ -10,6 +10,7 @@
 #include "../engine_base.h"
 #include "../palette_func.h"  // GetColourGradient
 #include "../screenshot.h"
+#include "../sprite.h"
 #include "../spritecache.h"
 #include "../strings_func.h"
 #include "../strings_type.h"
@@ -139,6 +140,15 @@ public:
         f << "\"" << s << "\"";
     }
 
+    template <typename E> requires is_scoped_enum_v<E>
+    void value(E val) {
+        this->value(to_underlying(val));
+    }
+
+    void value(const ConvertibleThroughBase auto &val) {
+        this->value(val.base());
+    }
+
     template<typename T>
     void kv(const char *k, T v) {
         key(k);
@@ -242,11 +252,11 @@ void WriteCargoSpecInfo(JsonWriter &j) {
         j.ks("quantifier", cs->quantifier);
         j.ks("abbrev", cs->abbrev);
 
-        auto label = cs->label.base();
-        for (uint i = 0; i < sizeof(cs->label); i++) {
-            cargo_label[i] = GB(label, (uint8_t)(sizeof(label) - i - 1) * 8, 8);
+        uint32_t label = (static_cast<uint32_t>(cs->label[0]) << 24) | (static_cast<uint32_t>(cs->label[1]) << 16) | (static_cast<uint32_t>(cs->label[2]) << 8) | cs->label[3];
+        for (size_t i = 0; i < cs->label.size(); i++) {
+            cargo_label[i] = cs->label[i];
         }
-        cargo_label[sizeof(label)] = '\0';
+        cargo_label[cs->label.size()] = '\0';
         JKV(j, label);
         j.kv("label_str", cargo_label);
         j.end_dict();
@@ -273,12 +283,12 @@ void WritePaletteInfo(JsonWriter &j) {
     }
     j.end_list();
     j.begin_list_with_key("gradients");
-    for (auto i = 0; i < COLOUR_END; i++) {
-        if (i != 0) j.f << ",";
+    for (Colours i = Colours::Begin; i < Colours::End; i++) {
+        if (i != Colours::Begin) j.f << ",";
         j.f << std::endl << "[";
         for (auto k = 0; k < 8; k++) {
             if (k != 0) j.f << ", ";
-            j.f << GetColourGradient((Colours)i, (ColourShade)k).p << " ";
+            j.f << GetColourGradient(i, static_cast<Shade>(k)).p << " ";
         }
         j.f << "]";
     }
@@ -289,7 +299,7 @@ void WritePaletteInfo(JsonWriter &j) {
 void WriteEngineInfo(JsonWriter &j) {
     j.begin_list_with_key("engines");
     for (const Engine *e : Engine::Iterate()) {
-        if (e->type != VEH_TRAIN) continue;
+        if (e->type != VehicleType::Train) continue;
         j.begin_dict();
         JKV(j, e->index.base());
         j.kv("name", e->name);
@@ -324,12 +334,12 @@ void WriteEngineInfo(JsonWriter &j) {
             JKV(j, rvi->tractive_effort);
             JKV(j, rvi->air_drag);
             JKV(j, rvi->capacity);
-            SpriteID sprite = GetDefaultTrainSprite(e->original_image_index, DIR_W);
+            SpriteID sprite = GetDefaultTrainSprite(e->original_image_index, Direction::W);
             JKV(j, sprite);
-            if (rvi->railveh_type == RAILVEH_MULTIHEAD) {
+            if (rvi->railveh_type == RailVehicleType::Multihead) {
                 j.kv("rev_sprite",
-                     GetDefaultTrainSprite(e->original_image_index + 1, DIR_W));
-            } else if (rvi->railveh_type == RAILVEH_WAGON) {
+                     GetDefaultTrainSprite(e->original_image_index + 1, Direction::W));
+            } else if (rvi->railveh_type == RailVehicleType::Wagon) {
                 j.kv("full_sprite",
                      sprite + _wagon_full_adder[e->original_image_index]);
             }
@@ -361,7 +371,7 @@ void ViewportExportJson(const Viewport &vp, int left, int top, int right, int bo
     ViewportExportDrawBegin(vp, left, top, right, bottom);
 
     auto fname = fmt::format("snaps/tick_{}.json", TimerGameTick::counter);
-    Debug(misc, 0, "Exporting tick {} into {} box ({},{})-({},{}) ", TimerGameTick::counter, fname, left, top, right, bottom);
+    Debug(Facility::Misc, Severity::Critical, "Exporting tick {} into {} box ({},{})-({},{}) ", TimerGameTick::counter, fname, left, top, right, bottom);
     data_export::JsonWriter j(fname);
     j.begin_dict();
     j.kv("tick", TimerGameTick::counter);
@@ -441,7 +451,7 @@ void ViewportExportJson(const Viewport &vp, int left, int top, int right, int bo
 
 void ExportFrameSpritesJson() {
     Viewport vp = SetupScreenshotViewport(SC_VIEWPORT);
-    Window *w = FindWindowById(WC_MAIN_WINDOW, 0);
+    Window *w = FindWindowById(WindowClass::MainWindow, 0);
     vp.zoom = w->viewport->zoom;
     ViewportExportJson(vp,
         vp.virtual_left,
@@ -485,7 +495,7 @@ void ViewportExport(const Viewport &vp, int left, int top, int right, int bottom
     ViewportExportDrawBegin(vp, left, top, right, bottom);
 
     auto fname = fmt::format("snaps/tick_{}.bin", TimerGameTick::counter);
-    Debug(misc, 0, "Exporting tick {} into {} box ({},{})-({},{}) ", TimerGameTick::counter, fname, left, top, right, bottom);
+    Debug(Facility::Misc, Severity::Critical, "Exporting tick {} into {} box ({},{})-({},{}) ", TimerGameTick::counter, fname, left, top, right, bottom);
     std::ofstream f(fname, std::ios::binary);
     auto &tile_sprites = ViewportExportGetTileSprites();
     uint64 n = tile_sprites.size();
@@ -515,7 +525,7 @@ bool _is_recording = false;
 void ExportFrameSprites() {
     if (!_is_recording) return;
     Viewport vp = SetupScreenshotViewport(SC_VIEWPORT);
-    Window *w = FindWindowById(WC_MAIN_WINDOW, 0);
+    Window *w = FindWindowById(WindowClass::MainWindow, 0);
     vp.zoom = w->viewport->zoom;
     ViewportExport(vp,
         vp.virtual_left,

@@ -2,6 +2,7 @@
 #define CM_MINIMAP_HPP
 
 #include "../smallmap_gui.h"
+#include "../company_base.h"
 #include "../core/endian_func.hpp"
 #include "../timer/timer.h"
 #include "../timer/timer_window.h"
@@ -179,7 +180,7 @@ protected:
     inline uint GetLegendHeight(uint num_columns) const
     {
         return WidgetDimensions::scaled.framerect.Vertical() +
-                this->GetNumberRowsLegend(num_columns) * GetCharacterHeight(FS_SMALL);
+                this->GetNumberRowsLegend(num_columns) * GetCharacterHeight(FontSize::Small);
     }
 
     /**
