@@ -96,7 +96,7 @@ static std::unique_ptr<NWidgetBase> MakeCompanyButtons2() {
 
 	// for (const Company *c : Company::Iterate()) {
 	for (int widnum = EWW_COMPANY_BEGIN; widnum < EWW_COMPANY_END; widnum++) {
-		auto company_panel = std::make_unique<NWidgetBackground>(WWT_PANEL, COLOUR_GREY, widnum);
+		auto company_panel = std::make_unique<NWidgetBackground>(WWT_PANEL, Colours::Grey, widnum);
 		company_panel->SetMinimalSizeAbsolute(company_sprite_size.width, company_sprite_size.height);
 		company_panel->SetResize(1, 0);
 		company_panel->SetFill(1, 1);
@@ -123,12 +123,12 @@ static std::unique_ptr<NWidgetBase> MakeCompanyButtons2() {
 static const NWidgetPart _nested_watch_company_widgets[] = {
 	/* Title Bar with close box, title, shade and stick boxes */
 	NWidget(NWID_HORIZONTAL),
-		NWidget(WWT_CLOSEBOX, COLOUR_GREY),
-		NWidget(WWT_CAPTION, COLOUR_GREY, EWW_CAPTION),
-		NWidget(WWT_PUSHIMGBTN, COLOUR_GREY, EWW_LOCATION), SetMinimalSize(12, 14), SetStringTip(SPR_GOTO_LOCATION, CM_STR_WATCH_LOCATION_TOOLTIP),
-		NWidget(WWT_SHADEBOX, COLOUR_GREY),
-		NWidget(WWT_DEFSIZEBOX, COLOUR_GREY),
-		NWidget(WWT_STICKYBOX, COLOUR_GREY),
+		NWidget(WWT_CLOSEBOX, Colours::Grey),
+		NWidget(WWT_CAPTION, Colours::Grey, EWW_CAPTION),
+		NWidget(WWT_PUSHIMGBTN, Colours::Grey, EWW_LOCATION), SetMinimalSize(12, 14), SetSpriteTip(SPR_GOTO_LOCATION, CM_STR_WATCH_LOCATION_TOOLTIP),
+		NWidget(WWT_SHADEBOX, Colours::Grey),
+		NWidget(WWT_DEFSIZEBOX, Colours::Grey),
+		NWidget(WWT_STICKYBOX, Colours::Grey),
 	EndContainer( ),
 	// NWidget( NWID_HORIZONTAL ),
 	// 	NWidget( NWID_VERTICAL ),
@@ -144,15 +144,15 @@ static const NWidgetPart _nested_watch_company_widgets[] = {
 	// 		NWidget( WWT_PANEL, COLOUR_GREY ), SetResize( 0, 1 ), EndContainer( ),
 	// 	EndContainer( ),
 	// 	/* Watch Pannel */
-		NWidget(WWT_PANEL, COLOUR_GREY),
-			NWidget(NWID_VIEWPORT, INVALID_COLOUR, EWW_WATCH), SetPadding(2, 2, 2, 2), SetResize(1, 1), SetFill(1, 1),
+		NWidget(WWT_PANEL, Colours::Grey),
+			NWidget(NWID_VIEWPORT, Colours::Invalid, EWW_WATCH), SetPadding(2, 2, 2, 2), SetResize(1, 1), SetFill(1, 1),
 		EndContainer( ),
 	// EndContainer( ),
 	/* Status Bar with resize buton */
 	NWidget(NWID_HORIZONTAL),
 		// NWidget(WWT_PANEL, COLOUR_GREY), SetFill(1, 1), SetResize(1, 0), EndContainer(),
 		NWidgetFunction(MakeCompanyButtons2),
-		NWidget(WWT_RESIZEBOX, COLOUR_GREY),
+		NWidget(WWT_RESIZEBOX, Colours::Grey),
 	EndContainer( ),
 };
 
@@ -160,8 +160,8 @@ static const NWidgetPart _nested_watch_company_widgets[] = {
  * Watch Company Window Descriptor
  */
 static WindowDesc _watch_company_desc(
-	WDP_AUTO, "cm_watch_gui", 300, 257,
-	WC_WATCH_COMPANY, WC_NONE,
+	WindowPosition::Automatic, "cm_watch_gui", 300, 257,
+	WindowClass::WC_WATCH_COMPANY, WindowClass::None,
 	WindowDefaultFlag::NoFocus,
 	_nested_watch_company_widgets
 );
@@ -170,53 +170,53 @@ static WindowDesc _watch_company_desc(
 static const NWidgetPart _nested_watch_company_widgetsA[] = {
 	/* Title Bar with close box, title, shade and stick boxes */
 	NWidget(NWID_HORIZONTAL),
-		NWidget(WWT_CLOSEBOX, COLOUR_GREY),
-		NWidget(WWT_CAPTION, COLOUR_GREY, EWW_CAPTION ), SetStringTip(CM_STR_WATCH_WINDOW_TITLE, STR_TOOLTIP_WINDOW_TITLE_DRAG_THIS),
-		NWidget(WWT_PUSHIMGBTN, COLOUR_GREY, EWW_LOCATION), SetMinimalSize(12, 14), SetStringTip(SPR_GOTO_LOCATION, CM_STR_WATCH_LOCATION_TOOLTIP),
-		NWidget(WWT_SHADEBOX, COLOUR_GREY),
-		NWidget(WWT_DEFSIZEBOX, COLOUR_GREY),
-		NWidget(WWT_STICKYBOX, COLOUR_GREY),
+		NWidget(WWT_CLOSEBOX, Colours::Grey),
+		NWidget(WWT_CAPTION, Colours::Grey, EWW_CAPTION ), SetStringTip(CM_STR_WATCH_WINDOW_TITLE, STR_TOOLTIP_WINDOW_TITLE_DRAG_THIS),
+		NWidget(WWT_PUSHIMGBTN, Colours::Grey, EWW_LOCATION), SetMinimalSize(12, 14), SetSpriteTip(SPR_GOTO_LOCATION, CM_STR_WATCH_LOCATION_TOOLTIP),
+		NWidget(WWT_SHADEBOX, Colours::Grey),
+		NWidget(WWT_DEFSIZEBOX, Colours::Grey),
+		NWidget(WWT_STICKYBOX, Colours::Grey),
 	EndContainer(),
 	NWidget( NWID_HORIZONTAL ),
 		NWidget( NWID_VERTICAL ),
 			/* Buton Zoom Out, In, Scrollto */
-		NWidget(NWID_SELECTION, INVALID_COLOUR, EWW_ENABLE_SELECT),
+		NWidget(NWID_SELECTION, Colours::Invalid, EWW_ENABLE_SELECT),
 				NWidget(NWID_VERTICAL),
-					NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, EWW_KICK), SetMinimalSize(40, 20), SetFill(1, 0), SetStringTip(CM_STR_XI_KICK),
-					NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, EWW_BAN), SetMinimalSize(40, 20), SetFill(1, 0), SetStringTip(CM_STR_XI_BAN),
-					NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, EWW_LOCK), SetMinimalSize(40, 20), SetFill(1, 0), SetStringTip(CM_STR_XI_LOCK),
-					NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, EWW_UNLOCK), SetMinimalSize(40, 20), SetFill(1, 0), SetStringTip(CM_STR_XI_UNLOCK),
-					NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, EWW_JOIN), SetMinimalSize(40, 20), SetFill(1, 0), SetStringTip(CM_STR_XI_JOIN),
-					NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, EWW_KICKC), SetMinimalSize(40, 20), SetFill(1, 0), SetStringTip(CM_STR_XI_KICKC),
-					NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, EWW_RESET), SetMinimalSize(40, 20), SetFill(1, 0), SetStringTip(CM_STR_XI_RESET),
+					NWidget(WWT_PUSHTXTBTN, Colours::Grey, EWW_KICK), SetMinimalSize(40, 20), SetFill(1, 0), SetStringTip(CM_STR_XI_KICK),
+					NWidget(WWT_PUSHTXTBTN, Colours::Grey, EWW_BAN), SetMinimalSize(40, 20), SetFill(1, 0), SetStringTip(CM_STR_XI_BAN),
+					NWidget(WWT_PUSHTXTBTN, Colours::Grey, EWW_LOCK), SetMinimalSize(40, 20), SetFill(1, 0), SetStringTip(CM_STR_XI_LOCK),
+					NWidget(WWT_PUSHTXTBTN, Colours::Grey, EWW_UNLOCK), SetMinimalSize(40, 20), SetFill(1, 0), SetStringTip(CM_STR_XI_UNLOCK),
+					NWidget(WWT_PUSHTXTBTN, Colours::Grey, EWW_JOIN), SetMinimalSize(40, 20), SetFill(1, 0), SetStringTip(CM_STR_XI_JOIN),
+					NWidget(WWT_PUSHTXTBTN, Colours::Grey, EWW_KICKC), SetMinimalSize(40, 20), SetFill(1, 0), SetStringTip(CM_STR_XI_KICKC),
+					NWidget(WWT_PUSHTXTBTN, Colours::Grey, EWW_RESET), SetMinimalSize(40, 20), SetFill(1, 0), SetStringTip(CM_STR_XI_RESET),
 				EndContainer(),
 			EndContainer(),
 			NWidget(NWID_HORIZONTAL),
-				NWidget(WWT_PUSHIMGBTN, COLOUR_GREY, EWW_ZOOMOUT), SetSpriteTip(SPR_IMG_ZOOMOUT, STR_TOOLBAR_TOOLTIP_ZOOM_THE_VIEW_OUT),
-				NWidget(WWT_PUSHIMGBTN, COLOUR_GREY, EWW_ZOOMIN), SetSpriteTip(SPR_IMG_ZOOMIN, STR_TOOLBAR_TOOLTIP_ZOOM_THE_VIEW_IN),
-				NWidget(WWT_PUSHIMGBTN, COLOUR_GREY, EWW_CENTER), SetSpriteTip(SPR_CENTRE_VIEW_VEHICLE, STR_EXTRA_VIEW_MOVE_MAIN_TO_VIEW_TOOLTIP),
-				NWidget(WWT_PANEL, COLOUR_GREY, EWW_NEW_WINDOW), EndContainer(),
+				NWidget(WWT_PUSHIMGBTN, Colours::Grey, EWW_ZOOMOUT), SetSpriteTip(SPR_IMG_ZOOMOUT, STR_TOOLBAR_TOOLTIP_ZOOM_THE_VIEW_OUT),
+				NWidget(WWT_PUSHIMGBTN, Colours::Grey, EWW_ZOOMIN), SetSpriteTip(SPR_IMG_ZOOMIN, STR_TOOLBAR_TOOLTIP_ZOOM_THE_VIEW_IN),
+				NWidget(WWT_PUSHIMGBTN, Colours::Grey, EWW_CENTER), SetSpriteTip(SPR_CENTRE_VIEW_VEHICLE, STR_EXTRA_VIEW_MOVE_MAIN_TO_VIEW_TOOLTIP),
+				NWidget(WWT_PANEL, Colours::Grey, EWW_NEW_WINDOW), EndContainer(),
 			EndContainer(),
 			NWidget(NWID_HORIZONTAL),
-				NWidget(WWT_PUSHIMGBTN, COLOUR_GREY, EWW_CLIENTS), SetMinimalSize(23, 10), SetStringTip(SPR_IMG_COMPANY_GENERAL, CM_STR_XI_PLAYERS_TOOLTIP),
-				NWidget(WWT_PUSHIMGBTN, COLOUR_GREY, EWW_COMPANYW), SetMinimalSize(23, 10), SetStringTip(SPR_IMG_COMPANY_LIST, CM_STR_XI_COMPANYW_TOOLTIP),
-				NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, EWW_COMPANYHQ), SetMinimalSize(23, 10), SetStringTip(CM_STR_XI_COMPANYHQ, CM_STR_XI_COMPANYHQ_TOOLTIP),
-				NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, EWW_PRIVATEP_MESSAGE), SetMinimalSize(23, 10), SetStringTip(CM_STR_XI_PRIVATE_PLAYER_MESSAGE, CM_STR_XI_PRIVATE_PLAYER_MESSAGE_TOOLTIP),
-				NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, EWW_PRIVATEC_MESSAGE), SetMinimalSize(23, 10), SetStringTip(CM_STR_XI_PRIVATE_COMPANY_MESSAGE, CM_STR_XI_PRIVATE_COMPANY_MESSAGE_TOOLTIP),
-				NWidget(WWT_PANEL, COLOUR_GREY, EWW_NEW_WINDOW), EndContainer(),
+				NWidget(WWT_PUSHIMGBTN, Colours::Grey, EWW_CLIENTS), SetMinimalSize(23, 10), SetSpriteTip(SPR_IMG_COMPANY_GENERAL, CM_STR_XI_PLAYERS_TOOLTIP),
+				NWidget(WWT_PUSHIMGBTN, Colours::Grey, EWW_COMPANYW), SetMinimalSize(23, 10), SetSpriteTip(SPR_IMG_COMPANY_LIST, CM_STR_XI_COMPANYW_TOOLTIP),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, EWW_COMPANYHQ), SetMinimalSize(23, 10), SetStringTip(CM_STR_XI_COMPANYHQ, CM_STR_XI_COMPANYHQ_TOOLTIP),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, EWW_PRIVATEP_MESSAGE), SetMinimalSize(23, 10), SetStringTip(CM_STR_XI_PRIVATE_PLAYER_MESSAGE, CM_STR_XI_PRIVATE_PLAYER_MESSAGE_TOOLTIP),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, EWW_PRIVATEC_MESSAGE), SetMinimalSize(23, 10), SetStringTip(CM_STR_XI_PRIVATE_COMPANY_MESSAGE, CM_STR_XI_PRIVATE_COMPANY_MESSAGE_TOOLTIP),
+				NWidget(WWT_PANEL, Colours::Grey, EWW_NEW_WINDOW), EndContainer(),
 			EndContainer(),
 			/* Background panel for resize purpose */
-			NWidget(WWT_PANEL, COLOUR_GREY), SetResize(0, 1), EndContainer(),
+			NWidget(WWT_PANEL, Colours::Grey), SetResize(0, 1), EndContainer(),
 		EndContainer(),
 		/* Watch Pannel */
-		NWidget(WWT_PANEL, COLOUR_GREY),
-			NWidget(NWID_VIEWPORT, INVALID_COLOUR, EWW_WATCH), SetPadding(2, 2, 2, 2), SetResize(1, 1), SetFill(1, 1),
+		NWidget(WWT_PANEL, Colours::Grey),
+			NWidget(NWID_VIEWPORT, Colours::Invalid, EWW_WATCH), SetPadding(2, 2, 2, 2), SetResize(1, 1), SetFill(1, 1),
 		EndContainer(),
 	EndContainer(),
 	/* Status Bar with resize buton */
 	NWidget(NWID_HORIZONTAL),
-		NWidget(WWT_PANEL, COLOUR_GREY), SetFill(1, 1), SetResize(1, 0), EndContainer(),
-		NWidget(WWT_RESIZEBOX, COLOUR_GREY),
+		NWidget(WWT_PANEL, Colours::Grey), SetFill(1, 1), SetResize(1, 0), EndContainer(),
+		NWidget(WWT_RESIZEBOX, Colours::Grey),
 	EndContainer(),
 };
 
@@ -224,8 +224,8 @@ static const NWidgetPart _nested_watch_company_widgetsA[] = {
  * Watch Company Window Descriptor
  */
 static WindowDesc _watch_company_descA(
-	WDP_AUTO, "watch_gui_client", 448, 256,
-	WC_WATCH_COMPANYA, WC_NONE,
+	WindowPosition::Automatic, "watch_gui_client", 448, 256,
+	WindowClass::WC_WATCH_COMPANYA, WindowClass::None,
 	WindowDefaultFlag::Construction,
 	_nested_watch_company_widgetsA
 );
@@ -277,7 +277,7 @@ WatchCompany::WatchCompany(WindowDesc &desc, int window_number, CompanyID compan
 
 	Point pt;
 	/* the main window with the main view */
-	const Window *w = FindWindowById(WC_MAIN_WINDOW, 0);
+	const Window *w = FindWindowById(WindowClass::MainWindow, 0);
 
 	/* center on same place as main window (zoom is maximum, no adjustment needed) */
 	pt.x = w->viewport->scrollpos_x + w->viewport->virtual_width / 2;
@@ -344,13 +344,14 @@ void WatchCompany::DrawWidget(const Rect &r, int widget) const
 	}
 	/* Has Client Blot */
 	if (IsInsideMM( widget, EWW_HAS_CLIENT_FIRST, EWW_HAS_CLIENT_LAST + 1 )) {
-		if ( Company::IsValidID( widget-EWW_HAS_CLIENT_FIRST ) ) {
+		CompanyID cid = static_cast<CompanyID>(widget - EWW_HAS_CLIENT_FIRST);
+		if ( Company::IsValidID( cid ) ) {
 			/* Draw the Blot only if Company Exists */
 			Dimension sprite_size = GetSpriteSize(SPR_BLOT);
 			if (!_networking) { // Local game, draw the Blot
-				DrawSprite(SPR_BLOT, Company::IsValidAiID(widget - EWW_HAS_CLIENT_FIRST) ? PALETTE_TO_ORANGE : PALETTE_TO_GREEN, (r.left + r.right - sprite_size.width) / 2, (r.top + r.bottom - sprite_size.height) / 2 );
+				DrawSprite(SPR_BLOT, Company::IsValidAiID(cid) ? PALETTE_TO_ORANGE : PALETTE_TO_GREEN, (r.left + r.right - sprite_size.width) / 2, (r.top + r.bottom - sprite_size.height) / 2 );
 			} else { // Network game, draw the blot according to company client count
-				DrawSprite(SPR_BLOT, this->company_count_client[widget-EWW_HAS_CLIENT_FIRST] > 0 ? (company_activity[widget-EWW_HAS_CLIENT_FIRST] > 0 ? PALETTE_TO_RED : PALETTE_TO_GREEN) : PALETTE_TO_GREY, (r.left + r.right - sprite_size.width) / 2, (r.top + r.bottom - sprite_size.height) / 2 );
+				DrawSprite(SPR_BLOT, this->company_count_client[cid] > 0 ? (company_activity[cid] > 0 ? PALETTE_TO_RED : PALETTE_TO_GREEN) : PALETTE_TO_GREY, (r.left + r.right - sprite_size.width) / 2, (r.top + r.bottom - sprite_size.height) / 2 );
 			}
 		}
 	}
@@ -439,7 +440,7 @@ void WatchCompany::OnClick(Point /* pt */, int widget, int /* click_count */)
 	}
 	else if ( IsInsideMM(widget, EWW_HAS_CLIENT_FIRST, EWW_HAS_CLIENT_LAST + 1)) {
 		if(_networking && Company::IsValidID(widget - EWW_HAS_CLIENT_FIRST)){
-			ShowNetworkChatQueryWindow(DESTTYPE_TEAM, widget - EWW_HAS_CLIENT_FIRST);
+			ShowNetworkChatQueryWindow(NetworkChatDestinationType::Team, widget - EWW_HAS_CLIENT_FIRST);
 		}
 	}
 	else {
@@ -447,7 +448,7 @@ void WatchCompany::OnClick(Point /* pt */, int widget, int /* click_count */)
 			case EWW_ZOOMOUT: DoZoomInOutWindow(ZOOM_OUT, this); break;
 			case EWW_ZOOMIN: DoZoomInOutWindow(ZOOM_IN,  this); break;
 			case EWW_CENTER: { // location button (move main view to same spot as this view) 'Center Main View'
-				Window *w = FindWindowById(WC_MAIN_WINDOW, 0);
+				Window *w = FindWindowById(WindowClass::MainWindow, 0);
 				int x = this->viewport->scrollpos_x; // Where is the watch looking at
 				int y = this->viewport->scrollpos_y;
 
@@ -480,11 +481,11 @@ void WatchCompany::OnClick(Point /* pt */, int widget, int /* click_count */)
 				break;
 			case EWW_PRIVATEP_MESSAGE:{
 				const NetworkClientInfo *ci = NetworkClientInfo::GetByClientID((ClientID)this->watched_client);
-				if(ci) ShowNetworkChatQueryWindow(DESTTYPE_CLIENT, ci->client_id);
+				if(ci) ShowNetworkChatQueryWindow(NetworkChatDestinationType::Client, to_underlying(ci->client_id));
 				break;
 			}
 			case EWW_PRIVATEC_MESSAGE:
-				ShowNetworkChatQueryWindow(DESTTYPE_TEAM, this->watched_company.base());
+				ShowNetworkChatQueryWindow(NetworkChatDestinationType::Team, this->watched_company.base());
 				break;
 			case EWW_CLIENTS:
 				NetworkClientSendChatToServer("!clients");
@@ -645,10 +646,10 @@ void ShowWatchWindow(CompanyID company_to_watch=CompanyID::Invalid(), int type=E
 	if (type == EWT_COMPANY) {
 		int i = 0;
 		/* find next free window number for watch viewport */
-		while (FindWindowById(WC_WATCH_COMPANY, i) != NULL) i++;
+		while (FindWindowById(WindowClass::WC_WATCH_COMPANY, i) != NULL) i++;
 		new WatchCompany(_watch_company_desc, i, company_to_watch, type);
 	} else if (type == EWT_CLIENT) {
-		if (BringWindowToFrontById(WC_WATCH_COMPANYA, company_to_watch)) return;
+		if (BringWindowToFrontById(WindowClass::WC_WATCH_COMPANYA, company_to_watch)) return;
 		new WatchCompany(_watch_company_descA, company_to_watch.base(), company_to_watch, type);
 	}
 }
@@ -657,14 +658,14 @@ void UpdateWatching(CompanyID /* company */, TileIndex tile) {
 	/* Send Tile Number to Watching Company Windows */
 	WatchCompany *wc;
 	for(int watching_window = 0; ; watching_window++){
-		wc = dynamic_cast<citymania::WatchCompany*>(FindWindowById(WC_WATCH_COMPANY, watching_window));
+		wc = dynamic_cast<citymania::WatchCompany*>(FindWindowById(WindowClass::WC_WATCH_COMPANY, watching_window));
 		if(wc != NULL) wc->OnDoCommand(_current_company, tile);
 		else break;
 	}
 
 	for (const NetworkClientInfo *ci : NetworkClientInfo::Iterate()) {
 		if (ci->client_playas == _current_company) {
-			wc = dynamic_cast<citymania::WatchCompany*>(FindWindowById(WC_WATCH_COMPANYA, ci->client_id));
+			wc = dynamic_cast<citymania::WatchCompany*>(FindWindowById(WindowClass::WC_WATCH_COMPANYA, ci->client_id));
 			if (wc != NULL) wc->OnDoCommand(_current_company, tile);
 			break;
 		}

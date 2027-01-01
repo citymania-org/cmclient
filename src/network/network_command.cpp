@@ -38,6 +38,7 @@
 #include "../settings_cmd.h"
 #include "../signs_cmd.h"
 #include "../station_cmd.h"
+#include "../string_func.h"
 #include "../story_cmd.h"
 #include "../subsidy_cmd.h"
 #include "../terraform_cmd.h"
@@ -104,7 +105,7 @@ static constexpr auto _callback_tuple = std::make_tuple(
 
 /* Helpers to generate the callback table from the callback list. */
 
-inline constexpr size_t _callback_tuple_size = std::tuple_size_v<decltype(_callback_tuple)>;
+constexpr size_t _callback_tuple_size = std::tuple_size_v<decltype(_callback_tuple)>;
 
 template <size_t... i>
 inline auto MakeCallbackTable(std::index_sequence<i...>) noexcept
@@ -128,7 +129,7 @@ bool IsNetworkRegisteredCallback(CommandCallback *callback)
 template <typename T> struct CallbackArgsHelper;
 template <typename... Targs>
 struct CallbackArgsHelper<void(*const)(Commands, const CommandCost &, Targs...)> {
-	using Args = std::tuple<std::decay_t<Targs>...>;
+	using Args = std::tuple<std::decay_t<Targs>...>; ///< \c std::tuple with argument types for the callback.
 };
 
 
@@ -167,12 +168,12 @@ constexpr UnpackDispatchT MakeUnpackNetworkCommand(std::index_sequence<i...>) no
 }
 
 template <typename T, T... i, size_t... j>
-inline constexpr auto MakeDispatchTable(std::integer_sequence<T, i...>, std::index_sequence<j...>) noexcept
+constexpr auto MakeDispatchTable(std::integer_sequence<T, i...>, std::index_sequence<j...>) noexcept
 {
-	return std::array<CommandDispatch, sizeof...(i)>{{ { &SanitizeCmdStrings<static_cast<Commands>(i)>, &NetworkReplaceCommandClientId<static_cast<Commands>(i)>, MakeUnpackNetworkCommand<static_cast<Commands>(i)>(std::make_index_sequence<_callback_tuple_size>{}) }... }};
+	return EnumIndexArray<CommandDispatch, Commands, static_cast<Commands>(sizeof...(i))>{{{ { &SanitizeCmdStrings<static_cast<Commands>(i)>, &NetworkReplaceCommandClientId<static_cast<Commands>(i)>, MakeUnpackNetworkCommand<static_cast<Commands>(i)>(std::make_index_sequence<_callback_tuple_size>{}) }... }}};
 }
 /** Command dispatch table. */
-static constexpr auto _cmd_dispatch = MakeDispatchTable(std::make_integer_sequence<std::underlying_type_t<Commands>, CMD_END>{}, std::make_index_sequence<_callback_tuple_size>{});
+static constexpr auto _cmd_dispatch = MakeDispatchTable(std::make_integer_sequence<std::underlying_type_t<Commands>, to_underlying(Commands::End)>{}, std::make_index_sequence<_callback_tuple_size>{});
 
 #ifdef SILENCE_GCC_FUNCTION_POINTER_CAST
 #	pragma GCC diagnostic pop
@@ -321,7 +322,7 @@ static void DistributeCommandPacket(CommandPacket &cp, const NetworkClientSocket
 	cp.frame = _frame_counter_max + 1;
 
 	for (NetworkClientSocket *cs : NetworkClientSocket::Iterate()) {
-		if (cs->status >= NetworkClientSocket::STATUS_MAP) {
+		if (cs->status >= NetworkClientSocket::ClientStatus::Map) {
 			/* Callbacks are only send back to the client who sent them in the
 			 *  first place. This filters that out. */
 			cp.callback = (cs != owner) ? nullptr : callback;
@@ -394,7 +395,7 @@ std::optional<std::string_view> NetworkGameSocketHandler::ReceiveCommand(Packet 
 	cp.cmd     = static_cast<Commands>(p.Recv_uint16());
 	if (!IsValidCommand(cp.cmd)) return "invalid command";
 	if (GetCommandFlags(cp.cmd).Test(CommandFlag::Offline)) return "single-player only command";
-	cp.err_msg = p.Recv_uint16();
+	cp.err_msg = static_cast<StringID>(p.Recv_uint16());
 	cp.data    = _cmd_dispatch[cp.cmd].Sanitize(p.Recv_buffer());
 
 	uint8_t callback = p.Recv_uint8();
@@ -412,19 +413,23 @@ std::optional<std::string_view> NetworkGameSocketHandler::ReceiveCommand(Packet 
 void NetworkGameSocketHandler::SendCommand(Packet &p, const CommandPacket &cp)
 {
 	p.Send_uint8(cp.company);
-	p.Send_uint16(cp.cmd);
-	p.Send_uint16(cp.err_msg);
+	p.Send_uint16(to_underlying(cp.cmd));
+	p.Send_uint16(cp.err_msg.base());
 	p.Send_buffer(cp.data);
 
 	size_t callback = FindCallbackIndex(cp.callback);
 	if (callback > UINT8_MAX || _cmd_dispatch[cp.cmd].Unpack[callback] == nullptr) {
-		Debug(net, 0, "Unknown callback for command; no callback sent (command: {})", cp.cmd);
+		Debug(Facility::Net, Severity::Critical, "Unknown callback for command; no callback sent (command: {})", cp.cmd);
 		callback = 0; // _callback_table[0] == nullptr
 	}
 	p.Send_uint8 ((uint8_t)callback);
 }
 
-/** Helper to process a single ClientID argument. */
+/**
+ * Helper to process a single ClientID argument.
+ * @param data The data to process.
+ * @param client_id The client ID to set.
+ */
 template <class T>
 static inline void SetClientIdHelper(T &data, [[maybe_unused]] ClientID client_id)
 {
@@ -433,7 +438,11 @@ static inline void SetClientIdHelper(T &data, [[maybe_unused]] ClientID client_i
 	}
 }
 
-/** Set all invalid ClientID's to the proper value. */
+/**
+ * Set all invalid ClientIDs to the proper value.
+ * @param values The values to process.
+ * @param client_id The client ID to set.
+ */
 template <class Ttuple, size_t... Tindices>
 static inline void SetClientIds(Ttuple &values, ClientID client_id, std::index_sequence<Tindices...>)
 {
@@ -464,7 +473,11 @@ void NetworkReplaceCommandClientId(CommandPacket &cp, ClientID client_id)
 }
 
 
-/** Validate a single string argument coming from network. */
+/**
+ * Validate a single string argument coming from network.
+ * @param cmd_flags The flags for validation.
+ * @param data The data to validate.
+ */
 template <class T>
 static inline void SanitizeSingleStringHelper([[maybe_unused]] CommandFlags cmd_flags, T &data)
 {
@@ -477,7 +490,11 @@ static inline void SanitizeSingleStringHelper([[maybe_unused]] CommandFlags cmd_
 	}
 }
 
-/** Helper function to perform validation on command data strings. */
+/**
+ * Helper function to perform validation on command data strings.
+ * @param cmd_flags The flags for validation.
+ * @param values The data to validate.
+ */
 template <class Ttuple, size_t... Tindices>
 static inline void SanitizeStringsHelper(CommandFlags cmd_flags, Ttuple &values, std::index_sequence<Tindices...>)
 {
@@ -509,7 +526,7 @@ void UnpackNetworkCommand(const CommandPacket &cp)
 {
 	citymania::BeforeNetworkCommandExecution(cp);
 	auto args = EndianBufferReader::ToValue<typename CommandTraits<Tcmd>::Args>(cp.data);
-	Debug(misc, 5, "UnpackNetworkCommand cmd={} my={}", GetCommandName(cp.cmd), cp.my_cmd);
+	Debug(Facility::Misc, Severity::Debug1, "UnpackNetworkCommand cmd={} my={}", GetCommandName(cp.cmd), cp.my_cmd);
 	Command<Tcmd>::PostFromNet(cp.err_msg, std::get<Tcb>(_callback_tuple), cp.my_cmd, args);
 	citymania::AfterNetworkCommandExecution(cp);
 }

@@ -443,7 +443,7 @@ void BuildOwnerLegend()
 
 	int i = NUM_NO_COMPANY_ENTRIES;
 	for (const Company *c : Company::Iterate()) {
-		_legend_land_owners[i].colour = GetColourGradient(c->colour, SHADE_LIGHT);
+		_legend_land_owners[i].colour = GetColourGradient(c->colour, Shade::Light);
 		_legend_land_owners[i].company = c->index;
 		_legend_land_owners[i].show_on_map = true;
 		_legend_land_owners[i].col_break = false;
@@ -471,51 +471,48 @@ static inline uint32_t ApplyMask(uint32_t colour, const AndOr *mask)
 
 
 /** Colour masks for "Contour" and "Routes" modes. */
-static const AndOr _smallmap_contours_andor[] = {
-	{MKCOLOUR_0000               , MKCOLOUR_FFFF}, // MP_CLEAR
-	{MKCOLOUR_0XX0(PC_GREY      ), MKCOLOUR_F00F}, // MP_RAILWAY
-	{MKCOLOUR_0XX0(PC_BLACK     ), MKCOLOUR_F00F}, // MP_ROAD
-	{MKCOLOUR_0XX0(PC_DARK_RED  ), MKCOLOUR_F00F}, // MP_HOUSE
-	{MKCOLOUR_0000               , MKCOLOUR_FFFF}, // MP_TREES
-	{MKCOLOUR_XXXX(PC_LIGHT_BLUE), MKCOLOUR_0000}, // MP_STATION
-	{MKCOLOUR_XXXX(PC_WATER     ), MKCOLOUR_0000}, // MP_WATER
-	{MKCOLOUR_0000               , MKCOLOUR_FFFF}, // MP_VOID
-	{MKCOLOUR_XXXX(PC_DARK_RED  ), MKCOLOUR_0000}, // MP_INDUSTRY
-	{MKCOLOUR_0000               , MKCOLOUR_FFFF}, // MP_TUNNELBRIDGE
-	{MKCOLOUR_0XX0(PC_DARK_RED  ), MKCOLOUR_F00F}, // MP_OBJECT
-	{MKCOLOUR_0XX0(PC_GREY      ), MKCOLOUR_F00F},
+static const EnumIndexArray<AndOr, TileType, TileType::MaxSize> _smallmap_contours_andor = {
+	AndOr{MKCOLOUR_0000               , MKCOLOUR_FFFF}, // TileType::Clear
+	AndOr{MKCOLOUR_0XX0(PC_GREY      ), MKCOLOUR_F00F}, // TileType::Railway
+	AndOr{MKCOLOUR_0XX0(PC_BLACK     ), MKCOLOUR_F00F}, // TileType::Road
+	AndOr{MKCOLOUR_0XX0(PC_DARK_RED  ), MKCOLOUR_F00F}, // TileType::House
+	AndOr{MKCOLOUR_0000               , MKCOLOUR_FFFF}, // TileType::Trees
+	AndOr{MKCOLOUR_XXXX(PC_LIGHT_BLUE), MKCOLOUR_0000}, // TileType::Station
+	AndOr{MKCOLOUR_XXXX(PC_WATER     ), MKCOLOUR_0000}, // TileType::Water
+	AndOr{MKCOLOUR_0000               , MKCOLOUR_FFFF}, // TileType::Void
+	AndOr{MKCOLOUR_XXXX(PC_DARK_RED  ), MKCOLOUR_0000}, // TileType::Industry
+	AndOr{MKCOLOUR_0000               , MKCOLOUR_FFFF}, // TileType::TunnelBridge
+	AndOr{MKCOLOUR_0XX0(PC_DARK_RED  ), MKCOLOUR_F00F}, // TileType::Object
 };
 
 /** Colour masks for "Vehicles", "Industry", and "Vegetation" modes. */
-static const AndOr _smallmap_vehicles_andor[] = {
-	{MKCOLOUR_0000               , MKCOLOUR_FFFF}, // MP_CLEAR
-	{MKCOLOUR_0XX0(PC_BLACK     ), MKCOLOUR_F00F}, // MP_RAILWAY
-	{MKCOLOUR_0XX0(PC_BLACK     ), MKCOLOUR_F00F}, // MP_ROAD
-	{MKCOLOUR_0XX0(PC_DARK_RED  ), MKCOLOUR_F00F}, // MP_HOUSE
-	{MKCOLOUR_0000               , MKCOLOUR_FFFF}, // MP_TREES
-	{MKCOLOUR_0XX0(PC_BLACK     ), MKCOLOUR_F00F}, // MP_STATION
-	{MKCOLOUR_XXXX(PC_WATER     ), MKCOLOUR_0000}, // MP_WATER
-	{MKCOLOUR_0000               , MKCOLOUR_FFFF}, // MP_VOID
-	{MKCOLOUR_XXXX(PC_DARK_RED  ), MKCOLOUR_0000}, // MP_INDUSTRY
-	{MKCOLOUR_0000               , MKCOLOUR_FFFF}, // MP_TUNNELBRIDGE
-	{MKCOLOUR_0XX0(PC_DARK_RED  ), MKCOLOUR_F00F}, // MP_OBJECT
-	{MKCOLOUR_0XX0(PC_BLACK     ), MKCOLOUR_F00F},
+static const EnumIndexArray<AndOr, TileType, TileType::MaxSize> _smallmap_vehicles_andor = {
+	AndOr{MKCOLOUR_0000               , MKCOLOUR_FFFF}, // TileType::Clear
+	AndOr{MKCOLOUR_0XX0(PC_BLACK     ), MKCOLOUR_F00F}, // TileType::Railway
+	AndOr{MKCOLOUR_0XX0(PC_BLACK     ), MKCOLOUR_F00F}, // TileType::Road
+	AndOr{MKCOLOUR_0XX0(PC_DARK_RED  ), MKCOLOUR_F00F}, // TileType::House
+	AndOr{MKCOLOUR_0000               , MKCOLOUR_FFFF}, // TileType::Trees
+	AndOr{MKCOLOUR_0XX0(PC_BLACK     ), MKCOLOUR_F00F}, // TileType::Station
+	AndOr{MKCOLOUR_XXXX(PC_WATER     ), MKCOLOUR_0000}, // TileType::Water
+	AndOr{MKCOLOUR_0000               , MKCOLOUR_FFFF}, // TileType::Void
+	AndOr{MKCOLOUR_XXXX(PC_DARK_RED  ), MKCOLOUR_0000}, // TileType::Industry
+	AndOr{MKCOLOUR_0000               , MKCOLOUR_FFFF}, // TileType::TunnelBridge
+	AndOr{MKCOLOUR_0XX0(PC_DARK_RED  ), MKCOLOUR_F00F}, // TileType::Object
 };
 
 /** Mapping of tile type to importance of the tile (higher number means more interesting to show). */
-static const uint8_t _tiletype_importance[] = {
-	2, // MP_CLEAR
-	8, // MP_RAILWAY
-	7, // MP_ROAD
-	5, // MP_HOUSE
-	2, // MP_TREES
-	9, // MP_STATION
-	2, // MP_WATER
-	1, // MP_VOID
-	6, // MP_INDUSTRY
-	8, // MP_TUNNELBRIDGE
-	2, // MP_OBJECT
-	0,
+static const EnumIndexArray<uint8_t, TileType, TileType::MaxSize> _tiletype_importance = {
+	2, // TileType::Clear
+	8, // TileType::Railway
+	7, // TileType::Road
+	5, // TileType::House
+	2, // TileType::Trees
+	9, // TileType::Station
+	2, // TileType::Water
+	1, // TileType::Void
+	6, // TileType::Industry
+	8, // TileType::TunnelBridge
+	2, // TileType::Object
 };
 
 
@@ -567,7 +564,7 @@ static inline uint32 GetSmallMapIndustriesPixels(TileIndex tile, TileType t)
 static inline uint32 GetSmallMapRoutesPixels(TileIndex tile, TileType t)
 {
 	switch (t) {
-		case MP_STATION:
+		case TileType::Station:
 			switch (GetStationType(tile)) {
 				case StationType::Rail:    return MKCOLOUR_XXXX(PC_VERY_DARK_BROWN);
 				case StationType::Airport: return MKCOLOUR_XXXX(PC_RED);
@@ -577,7 +574,7 @@ static inline uint32 GetSmallMapRoutesPixels(TileIndex tile, TileType t)
 				default:              return MKCOLOUR_FFFF;
 			}
 
-		case MP_RAILWAY: {
+		case TileType::Railway: {
 			AndOr andor = {
 				MKCOLOUR_0XX0(GetRailTypeInfo(GetRailType(tile))->map_colour),
 				_smallmap_contours_andor[t].mand
@@ -587,7 +584,7 @@ static inline uint32 GetSmallMapRoutesPixels(TileIndex tile, TileType t)
 			return ApplyMask(cs->default_colour, &andor);
 		}
 
-		case MP_ROAD: {
+		case TileType::Road: {
 			const RoadTypeInfo *rti = nullptr;
 			if (GetRoadTypeRoad(tile) != INVALID_ROADTYPE) {
 				rti = GetRoadTypeInfo(GetRoadTypeRoad(tile));
@@ -625,12 +622,12 @@ static inline uint32 GetSmallMapLinkStatsPixels(TileIndex tile, TileType t)
 	return _smallmap_show_heightmap ? GetSmallMapContoursPixels(tile, t) : GetSmallMapRoutesPixels(tile, t);
 }
 
-static const uint32 _vegetation_clear_bits[] = {
+static constexpr EnumIndexArray<uint32_t, ClearGround, ClearGround::MaxSize> _vegetation_clear_bits = {
 	MKCOLOUR_XXXX(PC_GRASS_LAND), ///< full grass
 	MKCOLOUR_XXXX(PC_ROUGH_LAND), ///< rough land
 	MKCOLOUR_XXXX(PC_GREY),       ///< rocks
 	MKCOLOUR_XXXX(PC_FIELDS),     ///< fields
-	MKCOLOUR_XXXX(PC_LIGHT_BLUE), ///< snow
+	MKCOLOUR_XXXX(PC_GRASS_LAND), ///< unused
 	MKCOLOUR_XXXX(PC_ORANGE),     ///< desert
 	MKCOLOUR_XXXX(PC_GRASS_LAND), ///< unused
 	MKCOLOUR_XXXX(PC_GRASS_LAND), ///< unused
@@ -646,21 +643,22 @@ static const uint32 _vegetation_clear_bits[] = {
 static inline uint32 GetSmallMapVegetationPixels(TileIndex tile, TileType t)
 {
 	switch (t) {
-		case MP_CLEAR:
-			if (IsClearGround(tile, CLEAR_GRASS)) {
+		case TileType::Clear:
+			if (IsSnowTile(tile)) return MKCOLOUR_XXXX(PC_LIGHT_BLUE);
+			if (IsClearGround(tile, ClearGround::Grass)) {
 				if (GetClearDensity(tile) < 3) return MKCOLOUR_XXXX(PC_BARE_LAND);
-				if (GetTropicZone(tile) == TROPICZONE_RAINFOREST) return MKCOLOUR_XXXX(PC_RAINFOREST);
+				if (GetTropicZone(tile) == TropicZone::Rainforest) return MKCOLOUR_XXXX(PC_RAINFOREST);
 			}
 			return _vegetation_clear_bits[GetClearGround(tile)];
 
-		case MP_INDUSTRY:
+		case TileType::Industry:
 			return IsTileForestIndustry(tile) ? MKCOLOUR_XXXX(PC_GREEN) : MKCOLOUR_XXXX(PC_DARK_RED);
 
-		case MP_TREES:
-			if (GetTreeGround(tile) == TREE_GROUND_SNOW_DESERT || GetTreeGround(tile) == TREE_GROUND_ROUGH_SNOW) {
+		case TileType::Trees:
+			if (GetTreeGround(tile) == TreeGround::SnowOrDesert || GetTreeGround(tile) == TreeGround::RoughSnow) {
 				return (_settings_game.game_creation.landscape == LandscapeType::Arctic) ? MKCOLOUR_XYYX(PC_LIGHT_BLUE, PC_TREES) : MKCOLOUR_XYYX(PC_ORANGE, PC_TREES);
 			}
-			return (GetTropicZone(tile) == TROPICZONE_RAINFOREST) ? MKCOLOUR_XYYX(PC_RAINFOREST, PC_TREES) : MKCOLOUR_XYYX(PC_GRASS_LAND, PC_TREES);
+			return (GetTropicZone(tile) == TropicZone::Rainforest) ? MKCOLOUR_XYYX(PC_RAINFOREST, PC_TREES) : MKCOLOUR_XYYX(PC_GRASS_LAND, PC_TREES);
 
 		default:
 			return ApplyMask(MKCOLOUR_XXXX(PC_GRASS_LAND), &_smallmap_vehicles_andor[t]);
@@ -679,17 +677,17 @@ static inline uint32 GetSmallMapOwnerPixels(TileIndex tile, TileType t)
 	Owner o;
 
 	switch (t) {
-		case MP_INDUSTRY: return MKCOLOUR_XXXX(PC_DARK_GREY);
-		case MP_HOUSE:    return MKCOLOUR_XXXX(PC_DARK_RED);
+		case TileType::Industry: return MKCOLOUR_XXXX(PC_DARK_GREY);
+		case TileType::House:    return MKCOLOUR_XXXX(PC_DARK_RED);
 		default:          o = GetTileOwner(tile); break;
-		/* FIXME: For MP_ROAD there are multiple owners.
+		/* FIXME: For TileType::Road there are multiple owners.
 		 * GetTileOwner returns the rail owner (level crossing) resp. the owner of ROADTYPE_ROAD (normal road),
 		 * even if there are no ROADTYPE_ROAD bits on the tile.
 		 */
 	}
 
 	if ((o < MAX_COMPANIES && !_legend_land_owners[_company_to_list_pos[o]].show_on_map) || o == OWNER_NONE || o == OWNER_WATER) {
-		if (t == MP_WATER) return MKCOLOUR_XXXX(PC_WATER);
+		if (t == TileType::Water) return MKCOLOUR_XXXX(PC_WATER);
 		const SmallMapColourScheme *cs = &_heightmap_schemes[_settings_client.gui.smallmap_land_colour];
 		return _smallmap_show_heightmap ? cs->height_colours[TileHeight(tile)] : cs->default_colour;
 	} else if (o == OWNER_TOWN) {
@@ -709,8 +707,8 @@ static inline uint32 CM_GetSmallMapIMBAPixels(TileIndex tile, TileType t)
 		//  }
 		//  return MKCOLOUR_XYYX(PC_GRASS_LAND, PC_TREES);
 
-		case MP_CLEAR:
-			if (IsTileType(tile, MP_CLEAR) && (IsClearGround(tile, CLEAR_FIELDS) || IsClearGround(tile, CLEAR_DESERT))) {
+		case TileType::Clear:
+			if (IsTileType(tile, TileType::Clear) && (IsClearGround(tile, ClearGround::Fields) || IsClearGround(tile, ClearGround::Desert))) {
 				const SmallMapColourScheme *cs = &_heightmap_schemes[3];
 				return cs->height_colours[TileHeight(tile)];
 			}
@@ -725,7 +723,7 @@ static inline uint32 CM_GetSmallMapIMBAPixels(TileIndex tile, TileType t)
 }
 
 /** Vehicle colours in #SMT_VEHICLES mode. Indexed by #VehicleType. */
-static const PixelColour _vehicle_type_colours[6] = {
+static constexpr VehicleTypeIndexArray<PixelColour, VehicleType::End> _vehicle_type_colours = {
 	PC_RED, PC_YELLOW, PC_LIGHT_BLUE, PC_WHITE, PC_BLACK, PC_RED
 };
 
@@ -733,7 +731,7 @@ static const PixelColour _vehicle_type_colours[6] = {
 /** Notify the industry chain window to stop sending newly selected industries. */
 /* static */ void SmallMapWindow::BreakIndustryChainLink()
 {
-	InvalidateWindowClassesData(WC_INDUSTRY_CARGOES, NUM_INDUSTRYTYPES);
+	InvalidateWindowClassesData(WindowClass::IndustryCargoes, NUM_INDUSTRYTYPES);
 }
 
 inline Point SmallMapWindow::TileToPixel(int tx, int ty) const
@@ -785,7 +783,7 @@ void SmallMapWindow::SetZoomLevel(ZoomLevelChange change, const Point *zoom_pt)
 	switch (change) {
 		case ZLC_INITIALIZE:
 			cur_index = - 1; // Definitely different from new_index.
-			new_index = Clamp((int)_gui_zoom + 2, MIN_ZOOM_INDEX, MAX_ZOOM_INDEX);
+			new_index = Clamp(to_underlying(_gui_zoom) + 2, MIN_ZOOM_INDEX, MAX_ZOOM_INDEX);
 			tile.x = tile.y = 0;
 			break;
 
@@ -829,24 +827,24 @@ inline uint32 SmallMapWindow::GetTileColours(const TileArea &ta) const
 {
 	int importance = 0;
 	TileIndex tile = INVALID_TILE; // Position of the most important tile.
-	TileType et = MP_VOID;         // Effective tile type at that position.
+	TileType et = TileType::Void;         // Effective tile type at that position.
 
 	for(TileIndex ti : ta) {
 		TileType ttype = GetTileType(ti);
 
 		switch (ttype) {
-			case MP_TUNNELBRIDGE: {
+			case TileType::TunnelBridge: {
 				TransportType tt = GetTunnelBridgeTransportType(ti);
 
 				switch (tt) {
-					case TRANSPORT_RAIL: ttype = MP_RAILWAY; break;
-					case TRANSPORT_ROAD: ttype = MP_ROAD;    break;
-					default:             ttype = MP_WATER;   break;
+					case TransportType::Rail: ttype = TileType::Railway; break;
+					case TransportType::Road: ttype = TileType::Road;    break;
+					default:                  ttype = TileType::Water;   break;
 				}
 				break;
 			}
 
-			case MP_INDUSTRY:
+			case TileType::Industry:
 				/* Special handling of industries while in "Industries" smallmap view. */
 				if (this->map_type == SMT_INDUSTRY || this->map_type == CM_SMT_IMBA) {
 					/* If industry is allowed to be seen, use its colour on the map.
@@ -861,7 +859,7 @@ inline uint32 SmallMapWindow::GetTileColours(const TileArea &ta) const
 						}
 					}
 					/* Otherwise make it disappear */
-					ttype = IsTileOnWater(ti) ? MP_WATER : MP_CLEAR;
+					ttype = IsTileOnWater(ti) ? TileType::Water : TileType::Clear;
 				}
 				break;
 
@@ -988,7 +986,7 @@ void SmallMapWindow::DrawSmallMapColumn(void *dst, uint xc, uint yc, int pitch, 
 void SmallMapWindow::DrawVehicles(const DrawPixelInfo *dpi, Blitter *blitter) const
 {
 	for (const Vehicle *v : Vehicle::Iterate()) {
-		if (v->type == VEH_EFFECT) continue;
+		if (v->type == VehicleType::Effect) continue;
 		if (v->vehstatus.Any({VehState::Hidden, VehState::Unclickable})) continue;
 
 		/* Remap into flat coordinates. */
@@ -1035,16 +1033,16 @@ void SmallMapWindow::DrawIndustryProduction(const DrawPixelInfo *dpi) const
 
 			IconTextSizeHelper its{SPR_CARGO_COAL, WidgetDimensions::scaled.framerect};
 			for (auto &pc : ind->produced) {
-				its.add(GetString(STR_JUST_INT, pc.history[LAST_MONTH].production), FS_SMALL);
+				its.add(GetString(STR_JUST_INT, pc.history[LAST_MONTH].production), FontSize::Small);
 			}
 			its.calculate();
 			this->industry_max_sign = maxdim(this->industry_max_sign, its.size);
 			auto [r, ir] = its.make_rects(pt.x, pt.y);
-	        GfxFillRect(r, PALETTE_TO_TRANSPARENT, FILLRECT_RECOLOUR);
+	        GfxFillRect(r, PALETTE_TO_TRANSPARENT, FillRectMode::Recolour);
 			for (auto &pc : ind->produced) {
 				DrawSprite(CargoSpec::Get(pc.cargo)->GetCargoIcon(), PAL_NONE, ir.left, ir.top + its.icon_ofs_y);
 				auto str = GetString(STR_JUST_INT, pc.history[LAST_MONTH].production);
-				DrawString(ir.left + its.text_ofs_x, ir.right, ir.top + its.text_ofs_y, str, TC_WHITE, SA_LEFT, false, FS_SMALL);
+				DrawString(ir.left + its.text_ofs_x, ir.right, ir.top + its.text_ofs_y, str, TextColour::White, AlignmentH::Start, false, FontSize::Small);
 				ir.top += its.line_height;
 			}
 		}
@@ -1061,11 +1059,11 @@ void SmallMapWindow::DrawTowns(const DrawPixelInfo *dpi, const int vertical_padd
 		/* Remap the town coordinate */
 		Point pt = this->TileToPixel(TileX(t->xy) * TILE_SIZE, TileY(t->xy) * TILE_SIZE);
 		int x = pt.x - width / 2;
-		int y = pt.y - GetCharacterHeight(FS_SMALL) / 2 + vertical_padding;
+		int y = pt.y - GetCharacterHeight(FontSize::Small) / 2 + vertical_padding;
 		/* Check if the town sign is within bounds */
 		if (x + (int)width > dpi->left &&
 				x < dpi->left + dpi->width &&
-				y + GetCharacterHeight(FS_SMALL) > dpi->top &&
+				y + GetCharacterHeight(FontSize::Small) > dpi->top &&
 				y < dpi->top + dpi->height) {
 
 			/* And draw it. */
@@ -1094,12 +1092,12 @@ void SmallMapWindow::DrawIndustryNames(const DrawPixelInfo *dpi, const int verti
 		const bool is_blinking = i->type == _smallmap_industry_highlight && _smallmap_industry_highlight_state;
 
 		if (_industry_to_name_string_width[i->type] == 0) {
-			_industry_to_name_string_width[i->type] = GetStringBoundingBox(tbl.legend, FS_SMALL).width;
+			_industry_to_name_string_width[i->type] = GetStringBoundingBox(tbl.legend, FontSize::Small).width;
 		}
 		const uint16_t &legend_text_width = _industry_to_name_string_width[i->type];
 
 		/* Remap the industry coordinate */
-		const TileIndex &tile = i->location.GetCenterTile();
+		const TileIndex &tile = i->location.GetCentreTile();
 		// const Point pt = this->RemapTile(TileX(tile), TileY(tile));
 		// const int x = pt.x - this->subscroll - (legend_text_width / 2);
 		// const int y = pt.y + vertical_padding;
@@ -1111,11 +1109,11 @@ void SmallMapWindow::DrawIndustryNames(const DrawPixelInfo *dpi, const int verti
 		/* Check if the industry name is within bounds */
 		if (x + legend_text_width > dpi->left &&
 				x < dpi->left + dpi->width &&
-				y + GetCharacterHeight(FS_SMALL) > dpi->top &&
+				y + GetCharacterHeight(FontSize::Small) > dpi->top &&
 				y < dpi->top + dpi->height) {
 
 			/* And draw it. */
-			DrawString(x, x + legend_text_width, y, tbl.legend, is_blinking ? TC_GREY : TC_WHITE, SA_LEFT, false, FS_SMALL);
+			DrawString(x, x + legend_text_width, y, tbl.legend, is_blinking ? TextColour::Grey : TextColour::White, AlignmentH::Start, false, FontSize::Small);
 		}
 	}
 }
@@ -1283,7 +1281,7 @@ void SmallMapWindow::SetupWidgetData()
 SmallMapWindow::SmallMapWindow(WindowDesc &desc, int window_number) : Window(desc)
 {
 	_smallmap_industry_highlight = IT_INVALID;
-	this->overlay = new LinkGraphOverlay(this, WID_SM_MAP, 0, this->GetOverlayCompanyMask(), 1);
+	this->overlay = new LinkGraphOverlay(this, WID_SM_MAP, CargoTypes{}, this->GetOverlayCompanyMask(), 1);
 	this->InitNested(window_number);
 	this->LowerWidget(WID_SM_CONTOUR + this->map_type);
 
@@ -1336,7 +1334,7 @@ std::string SmallMapWindow::GetWidgetString(WidgetID widget, StringID stringid) 
 {
 	switch (widget) {
 		case WID_SM_CAPTION:
-			return GetString(STR_SMALLMAP_CAPTION, STR_SMALLMAP_TYPE_CONTOURS + this->map_type);
+			return GetString(STR_SMALLMAP_CAPTION, STR_SMALLMAP_TYPE_CONTOURS + static_cast<uint32_t>(this->map_type));
 
 		default:
 			return this->Window::GetWidgetString(widget, stringid);
@@ -1390,7 +1388,7 @@ std::string SmallMapWindow::GetWidgetString(WidgetID widget, StringID stringid) 
 	}
 
 	/* Width of the legend blob. */
-	this->legend_width = (GetCharacterHeight(FS_SMALL) - ScaleGUITrad(1)) * 8 / 5;
+	this->legend_width = (GetCharacterHeight(FontSize::Small) - ScaleGUITrad(1)) * 8 / 5;
 
 	/* The width of a column is the minimum width of all texts + the size of the blob + some spacing */
 	this->column_width = min_width + this->legend_width + WidgetDimensions::scaled.framerect.Horizontal();
@@ -1401,7 +1399,7 @@ std::string SmallMapWindow::GetWidgetString(WidgetID widget, StringID stringid) 
 	// max reasonable population is 9999999
 	this->town_cache.max_sign = GetStringBoundingBox(GetString(CM_STR_SMALLMAP_POPULATION, 9999999));
 
-	auto text_dim = GetStringBoundingBox(GetString(STR_JUST_INT, 9999), FS_SMALL);
+	auto text_dim = GetStringBoundingBox(GetString(STR_JUST_INT, 9999), FontSize::Small);
 	this->industry_max_sign = {
 		text_dim.width + WidgetDimensions::scaled.framerect.Horizontal(),
 		text_dim.height * _max_industry_outputs + WidgetDimensions::scaled.framerect.Vertical(),
@@ -1441,7 +1439,7 @@ std::string SmallMapWindow::GetWidgetString(WidgetID widget, StringID stringid) 
 			uint number_of_rows = this->GetNumberRowsLegend(columns);
 			bool rtl = _current_text_dir == TD_RTL;
 			uint i = 0; // Row counter for industry legend.
-			uint row_height = GetCharacterHeight(FS_SMALL);
+			uint row_height = GetCharacterHeight(FontSize::Small);
 
 			int padding = WidgetDimensions::scaled.hsep_normal;
 
@@ -1503,9 +1501,9 @@ std::string SmallMapWindow::GetWidgetString(WidgetID widget, StringID stringid) 
 							if (!tbl->show_on_map) {
 								/* Simply draw the string, not the black border of the legend colour.
 								 * This will enforce the idea of the disabled item */
-								DrawString(text, GetStringWithArgs(string, params), TC_GREY);
+								DrawString(text, GetStringWithArgs(string, params), TextColour::Grey);
 							} else {
-								DrawString(text, GetStringWithArgs(string, params), TC_BLACK);
+								DrawString(text, GetStringWithArgs(string, params), TextColour::Black);
 								GfxFillRect(icon, PC_BLACK); // Outer border of the legend colour
 							}
 							break;
@@ -1516,9 +1514,9 @@ std::string SmallMapWindow::GetWidgetString(WidgetID widget, StringID stringid) 
 						/* Anything that is not an industry or a company is using normal process */
 						GfxFillRect(icon, PC_BLACK);
 						if (this->map_type == SMT_CONTOUR) {
-							DrawString(text, GetString(tbl->legend, tbl->height * TILE_HEIGHT_STEP), TC_BLACK);
+							DrawString(text, GetString(tbl->legend, tbl->height * TILE_HEIGHT_STEP), TextColour::Black);
 						} else {
-							DrawString(text, tbl->legend, TC_BLACK);
+							DrawString(text, tbl->legend, TextColour::Black);
 						}
 						break;
 				}
@@ -1613,9 +1611,9 @@ void SmallMapWindow::SelectLegendItem(int click_pos, LegendAndColour *legend, in
  */
 void SmallMapWindow::SetOverlayCargoMask()
 {
-	CargoTypes cargo_mask = 0;
+	CargoTypes cargo_mask{};
 	for (int i = 0; i != _smallmap_cargo_count; ++i) {
-		if (_legend_linkstats[i].show_on_map) SetBit(cargo_mask, _legend_linkstats[i].type);
+		if (_legend_linkstats[i].show_on_map) cargo_mask.Set(static_cast<CargoType>(_legend_linkstats[i].type));
 	}
 	this->overlay->SetCargoMask(cargo_mask);
 }
@@ -1628,7 +1626,7 @@ void SmallMapWindow::SetOverlayCargoMask()
 int SmallMapWindow::GetPositionOnLegend(Point pt)
 {
 	const NWidgetBase *wi = this->GetWidget<NWidgetBase>(WID_SM_LEGEND);
-	uint line = (pt.y - wi->pos_y - WidgetDimensions::scaled.framerect.top) / GetCharacterHeight(FS_SMALL);
+	uint line = (pt.y - wi->pos_y - WidgetDimensions::scaled.framerect.top) / GetCharacterHeight(FontSize::Small);
 	uint columns = this->GetNumberColumnsLegend(wi->current_x);
 	uint number_of_rows = this->GetNumberRowsLegend(columns);
 	if (line >= number_of_rows) return -1;
@@ -1664,7 +1662,7 @@ int SmallMapWindow::GetPositionOnLegend(Point pt)
 			if (click_count > 0) this->mouse_capture_widget = widget;
 
 			const NWidgetBase *wid = this->GetWidget<NWidgetBase>(WID_SM_MAP);
-			Window *w = FindWindowById(WC_MAIN_WINDOW, 0);
+			Window *w = FindWindowById(WindowClass::MainWindow, 0);
 			pt = this->PixelToTile(pt.x - wid->pos_x, pt.y - wid->pos_y);
 			ScrollWindowTo(pt.x, pt.y, -1, w);
 			this->SetDirty();
@@ -1820,7 +1818,7 @@ int SmallMapWindow::GetPositionOnLegend(Point pt)
 /* virtual */ void SmallMapWindow::OnMouseWheel(int wheel, WidgetID widget)
 {
 	if (widget != WID_SM_MAP) return;
-	if (_settings_client.gui.scrollwheel_scrolling != SWS_OFF) {
+	if (_settings_client.gui.scrollwheel_scrolling != ScrollWheelScrolling::Off) {
 		const NWidgetBase *wid = this->GetWidget<NWidgetBase>(WID_SM_MAP);
 		int cursor_x = _cursor.pos.x - this->left - wid->pos_x;
 		int cursor_y = _cursor.pos.y - this->top  - wid->pos_y;
@@ -1866,7 +1864,7 @@ void SmallMapWindow::ForceRefresh()
 
 /* virtual */ void SmallMapWindow::OnScroll(Point delta)
 {
-	if (_settings_client.gui.scroll_mode == VSM_VIEWPORT_RMB_FIXED || _settings_client.gui.scroll_mode == VSM_MAP_RMB_FIXED) _cursor.fix_at = true;
+	if (_settings_client.gui.scroll_mode == ViewportScrollMode::ViewportRMBFixed || _settings_client.gui.scroll_mode == ViewportScrollMode::MapRMBFixed) _cursor.fix_at = true;
 
 	this->scroll_x -= delta.x;
 	this->scroll_y -= delta.y;
@@ -1879,7 +1877,7 @@ void SmallMapWindow::ForceRefresh()
  */
 void SmallMapWindow::SmallMapCenterOnCurrentPos()
 {
-	auto &vp = FindWindowById(WC_MAIN_WINDOW, 0)->viewport;
+	auto &vp = FindWindowById(WindowClass::MainWindow, 0)->viewport;
 	Point viewport_center = InverseRemapCoords2(vp->virtual_left + vp->virtual_width / 2, vp->virtual_top + vp->virtual_height / 2);
 
 	const NWidgetBase *wid = this->GetWidget<NWidgetBase>(WID_SM_MAP);
@@ -1897,8 +1895,8 @@ void SmallMapWindow::SmallMapCenterOnCurrentPos()
  */
 Point SmallMapWindow::GetStationMiddle(const Station *st) const
 {
-	int x = (st->rect.right + st->rect.left + 1) * TILE_SIZE / 2;
-	int y = (st->rect.bottom + st->rect.top + 1) * TILE_SIZE / 2;
+	int x = (2 * static_cast<int>(TileX(st->spread.tile)) + st->spread.w) * TILE_SIZE / 2;
+	int y = (2 * static_cast<int>(TileY(st->spread.tile)) + st->spread.h) * TILE_SIZE / 2;
 	Point ret = this->TileToPixel(x, y);
 
 	/* Same magic 3 as in DrawVehicles; that's where I got it from.
@@ -1957,7 +1955,7 @@ void SmallMapWindow::UpdateTownCache(bool force) {
 
 			this->town_cache.towns.push_back(std::make_tuple(t, t->cache.population, dim.width));
 		} else {
-			if (!IsSignVisible(rect, pt, t->cache.sign.width_small, GetCharacterHeight(FS_SMALL))) continue;
+			if (!IsSignVisible(rect, pt, t->cache.sign.width_small, GetCharacterHeight(FontSize::Small))) continue;
 			this->town_cache.towns.push_back(std::make_tuple(t, t->cache.population, t->cache.sign.width_small));
 		}
 	}
@@ -2014,18 +2012,18 @@ public:
 		NWidgetBase *display = this->children.front().get();
 		NWidgetBase *bar = this->children.back().get();
 
-		if (sizing == ST_SMALLEST) {
+		if (sizing == SizingType::Smallest) {
 			this->smallest_x = given_width;
 			this->smallest_y = given_height;
 			/* Make display and bar exactly equal to their minimal size. */
-			display->AssignSizePosition(ST_SMALLEST, x, y, display->smallest_x, display->smallest_y, rtl);
-			bar->AssignSizePosition(ST_SMALLEST, x, y + display->smallest_y, bar->smallest_x, bar->smallest_y, rtl);
+			display->AssignSizePosition(SizingType::Smallest, x, y, display->smallest_x, display->smallest_y, rtl);
+			bar->AssignSizePosition(SizingType::Smallest, x, y + display->smallest_y, bar->smallest_x, bar->smallest_y, rtl);
 		}
 
 		uint bar_height = std::max(bar->smallest_y, this->smallmap_window->GetLegendHeight(this->smallmap_window->GetNumberColumnsLegend(given_width - bar->smallest_x)));
 		uint display_height = given_height - bar_height;
-		display->AssignSizePosition(ST_RESIZE, x, y, given_width, display_height, rtl);
-		bar->AssignSizePosition(ST_RESIZE, x, y + display_height, given_width, bar_height, rtl);
+		display->AssignSizePosition(SizingType::Resize, x, y, given_width, display_height, rtl);
+		bar->AssignSizePosition(SizingType::Resize, x, y + display_height, given_width, bar_height, rtl);
 	}
 
 	// NWidgetCore *GetWidgetFromPos(int x, int y) override
@@ -2055,45 +2053,45 @@ public:
 
 /** Widget parts of the smallmap display. */
 static const NWidgetPart _nested_smallmap_display[] = {
-	NWidget(WWT_PANEL, COLOUR_BROWN, WID_SM_MAP_BORDER),
-		NWidget(WWT_INSET, COLOUR_BROWN, WID_SM_MAP), SetMinimalSize(346, 140), SetResize(1, 1), SetPadding(2, 2, 2, 2), EndContainer(),
+	NWidget(WWT_PANEL, Colours::Brown, WID_SM_MAP_BORDER),
+		NWidget(WWT_INSET, Colours::Brown, WID_SM_MAP), SetMinimalSize(346, 140), SetResize(1, 1), SetPadding(2, 2, 2, 2), EndContainer(),
 	EndContainer(),
 };
 
 /** Widget parts of the smallmap legend bar + image buttons. */
 static const NWidgetPart _nested_smallmap_bar[] = {
-	NWidget(WWT_PANEL, COLOUR_BROWN),
+	NWidget(WWT_PANEL, Colours::Brown),
 		NWidget(NWID_HORIZONTAL),
-			NWidget(WWT_EMPTY, INVALID_COLOUR, WID_SM_LEGEND), SetResize(1, 1),
+			NWidget(WWT_EMPTY, Colours::Invalid, WID_SM_LEGEND), SetResize(1, 1),
 			NWidget(NWID_VERTICAL),
 				/* Top button row. */
 				NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
-					NWidget(WWT_PUSHIMGBTN, COLOUR_BROWN, WID_SM_ZOOM_IN),
+					NWidget(WWT_PUSHIMGBTN, Colours::Brown, WID_SM_ZOOM_IN),
 							SetSpriteTip(SPR_IMG_ZOOMIN, STR_TOOLBAR_TOOLTIP_ZOOM_THE_VIEW_IN), SetFill(1, 1),
-					NWidget(WWT_PUSHIMGBTN, COLOUR_BROWN, WID_SM_CENTERMAP),
+					NWidget(WWT_PUSHIMGBTN, Colours::Brown, WID_SM_CENTERMAP),
 							SetSpriteTip(SPR_IMG_SMALLMAP, STR_SMALLMAP_CENTER_TOOLTIP), SetFill(1, 1),
-					NWidget(WWT_IMGBTN, COLOUR_BROWN, CM_WID_SM_IMBA),
+					NWidget(WWT_IMGBTN, Colours::Brown, CM_WID_SM_IMBA),
 							SetSpriteTip(SPR_IMG_SHOW_COUNTOURS, CM_STR_SMALLMAP_TOOLTIP_SHOW_IMBA_ON_MAP), SetFill(1, 1),
-					NWidget(WWT_IMGBTN, COLOUR_BROWN, WID_SM_CONTOUR),
+					NWidget(WWT_IMGBTN, Colours::Brown, WID_SM_CONTOUR),
 							SetSpriteTip(SPR_IMG_SHOW_COUNTOURS, STR_SMALLMAP_TOOLTIP_SHOW_LAND_CONTOURS_ON_MAP), SetFill(1, 1),
-					NWidget(WWT_IMGBTN, COLOUR_BROWN, WID_SM_VEHICLES),
+					NWidget(WWT_IMGBTN, Colours::Brown, WID_SM_VEHICLES),
 							SetSpriteTip(SPR_IMG_SHOW_VEHICLES, STR_SMALLMAP_TOOLTIP_SHOW_VEHICLES_ON_MAP), SetFill(1, 1),
-					NWidget(WWT_IMGBTN, COLOUR_BROWN, WID_SM_INDUSTRIES),
+					NWidget(WWT_IMGBTN, Colours::Brown, WID_SM_INDUSTRIES),
 							SetSpriteTip(SPR_IMG_INDUSTRY, STR_SMALLMAP_TOOLTIP_SHOW_INDUSTRIES_ON_MAP), SetFill(1, 1),
 				EndContainer(),
 				/* Bottom button row. */
 				NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
-					NWidget(WWT_PUSHIMGBTN, COLOUR_BROWN, WID_SM_ZOOM_OUT),
+					NWidget(WWT_PUSHIMGBTN, Colours::Brown, WID_SM_ZOOM_OUT),
 							SetSpriteTip(SPR_IMG_ZOOMOUT, STR_TOOLBAR_TOOLTIP_ZOOM_THE_VIEW_OUT), SetFill(1, 1),
-					NWidget(WWT_IMGBTN, COLOUR_BROWN, WID_SM_TOGGLETOWNNAME),
+					NWidget(WWT_IMGBTN, Colours::Brown, WID_SM_TOGGLETOWNNAME),
 							SetSpriteTip(SPR_IMG_TOWN, STR_SMALLMAP_TOOLTIP_TOGGLE_TOWN_NAMES_ON_OFF), SetFill(1, 1),
-					NWidget(WWT_IMGBTN, COLOUR_BROWN, WID_SM_LINKSTATS),
+					NWidget(WWT_IMGBTN, Colours::Brown, WID_SM_LINKSTATS),
 							SetSpriteTip(SPR_IMG_CARGOFLOW, STR_SMALLMAP_TOOLTIP_SHOW_LINK_STATS_ON_MAP), SetFill(1, 1),
-					NWidget(WWT_IMGBTN, COLOUR_BROWN, WID_SM_ROUTES),
+					NWidget(WWT_IMGBTN, Colours::Brown, WID_SM_ROUTES),
 							SetSpriteTip(SPR_IMG_SHOW_ROUTES, STR_SMALLMAP_TOOLTIP_SHOW_TRANSPORT_ROUTES_ON), SetFill(1, 1),
-					NWidget(WWT_IMGBTN, COLOUR_BROWN, WID_SM_VEGETATION),
+					NWidget(WWT_IMGBTN, Colours::Brown, WID_SM_VEGETATION),
 							SetSpriteTip(SPR_IMG_PLANTTREES, STR_SMALLMAP_TOOLTIP_SHOW_VEGETATION_ON_MAP), SetFill(1, 1),
-					NWidget(WWT_IMGBTN, COLOUR_BROWN, WID_SM_OWNERS),
+					NWidget(WWT_IMGBTN, Colours::Brown, WID_SM_OWNERS),
 							SetSpriteTip(SPR_IMG_COMPANY_GENERAL, STR_SMALLMAP_TOOLTIP_SHOW_LAND_OWNERS_ON_MAP), SetFill(1, 1),
 				EndContainer(),
 				NWidget(NWID_SPACER), SetResize(0, 1),
@@ -2114,39 +2112,39 @@ static std::unique_ptr<NWidgetBase> SmallMapDisplay()
 
 static const NWidgetPart _nested_smallmap_widgets[] = {
 	NWidget(NWID_HORIZONTAL),
-		NWidget(WWT_CLOSEBOX, COLOUR_BROWN),
-		NWidget(WWT_CAPTION, COLOUR_BROWN, WID_SM_CAPTION),
-		NWidget(WWT_SHADEBOX, COLOUR_BROWN),
-		NWidget(WWT_DEFSIZEBOX, COLOUR_BROWN),
-		NWidget(WWT_STICKYBOX, COLOUR_BROWN),
+		NWidget(WWT_CLOSEBOX, Colours::Brown),
+		NWidget(WWT_CAPTION, Colours::Brown, WID_SM_CAPTION),
+		NWidget(WWT_SHADEBOX, Colours::Brown),
+		NWidget(WWT_DEFSIZEBOX, Colours::Brown),
+		NWidget(WWT_STICKYBOX, Colours::Brown),
 	EndContainer(),
 	NWidgetFunction(SmallMapDisplay), // Smallmap display and legend bar + image buttons.
 	/* Bottom button row and resize box. */
 	NWidget(NWID_HORIZONTAL),
-		NWidget(NWID_SELECTION, INVALID_COLOUR, WID_SM_SELECT_BUTTONS),
+		NWidget(NWID_SELECTION, Colours::Invalid, WID_SM_SELECT_BUTTONS),
 			NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
-				NWidget(WWT_PUSHTXTBTN, COLOUR_BROWN, WID_SM_ENABLE_ALL), SetStringTip(STR_SMALLMAP_ENABLE_ALL),
-				NWidget(WWT_PUSHTXTBTN, COLOUR_BROWN, WID_SM_DISABLE_ALL), SetStringTip(STR_SMALLMAP_DISABLE_ALL),
-				NWidget(WWT_TEXTBTN, COLOUR_BROWN, WID_SM_SHOW_HEIGHT), SetStringTip(STR_SMALLMAP_SHOW_HEIGHT, STR_SMALLMAP_TOOLTIP_SHOW_HEIGHT),
+				NWidget(WWT_PUSHTXTBTN, Colours::Brown, WID_SM_ENABLE_ALL), SetStringTip(STR_SMALLMAP_ENABLE_ALL),
+				NWidget(WWT_PUSHTXTBTN, Colours::Brown, WID_SM_DISABLE_ALL), SetStringTip(STR_SMALLMAP_DISABLE_ALL),
+				NWidget(WWT_TEXTBTN, Colours::Brown, WID_SM_SHOW_HEIGHT), SetStringTip(STR_SMALLMAP_SHOW_HEIGHT, STR_SMALLMAP_TOOLTIP_SHOW_HEIGHT),
 
 				/* 'show industry names' button and container. Only shown for the industry map type. */
-				NWidget(NWID_SELECTION, INVALID_COLOUR, WID_SM_SHOW_IND_NAMES_SEL),
-					NWidget(WWT_TEXTBTN, COLOUR_BROWN, WID_SM_SHOW_IND_NAMES), SetStringTip(STR_SMALLMAP_SHOW_INDUSTRY_NAMES, STR_SMALLMAP_TOOLTIP_SHOW_INDUSTRY_NAMES),
+				NWidget(NWID_SELECTION, Colours::Invalid, WID_SM_SHOW_IND_NAMES_SEL),
+					NWidget(WWT_TEXTBTN, Colours::Brown, WID_SM_SHOW_IND_NAMES), SetStringTip(STR_SMALLMAP_SHOW_INDUSTRY_NAMES, STR_SMALLMAP_TOOLTIP_SHOW_INDUSTRY_NAMES),
 				EndContainer(),
 
-				NWidget(WWT_PANEL, COLOUR_BROWN), SetFill(1, 0), SetResize(1, 0),
+				NWidget(WWT_PANEL, Colours::Brown), SetFill(1, 0), SetResize(1, 0),
 				EndContainer(),
 			EndContainer(),
-			NWidget(WWT_PANEL, COLOUR_BROWN), SetFill(1, 0), SetResize(1, 0),
+			NWidget(WWT_PANEL, Colours::Brown), SetFill(1, 0), SetResize(1, 0),
 			EndContainer(),
 		EndContainer(),
-		NWidget(WWT_RESIZEBOX, COLOUR_BROWN),
+		NWidget(WWT_RESIZEBOX, Colours::Brown),
 	EndContainer(),
 };
 
 static WindowDesc _smallmap_desc(
-	WDP_AUTO, "cm_minimap", 484, 314,
-	WC_SMALLMAP, WC_NONE,
+	WindowPosition::Automatic, "cm_minimap", 484, 314,
+	WindowClass::SmallMap, WindowClass::None,
 	{},
 	_nested_smallmap_widgets
 );
@@ -2169,7 +2167,7 @@ void ShowSmallMap()
  */
 bool ScrollMainWindowTo(int x, int y, int z, bool instant)
 {
-	bool res = ScrollWindowTo(x, y, z, FindWindowById(WC_MAIN_WINDOW, 0), instant);
+	bool res = ScrollWindowTo(x, y, z, FindWindowById(WindowClass::MainWindow, 0), instant);
 
 	/* If a user scrolls to a tile (via what way what so ever) and already is on
 	 * that tile (e.g.: pressed twice), move the smallmap to that location,
@@ -2177,7 +2175,7 @@ bool ScrollMainWindowTo(int x, int y, int z, bool instant)
 
 	if (res) return res;
 
-	SmallMapWindow *w = dynamic_cast<SmallMapWindow*>(FindWindowById(WC_SMALLMAP, 0));
+	SmallMapWindow *w = dynamic_cast<SmallMapWindow*>(FindWindowById(WindowClass::SmallMap, 0));
 	if (w != nullptr) w->SmallMapCenterOnCurrentPos();
 
 	return res;

@@ -20,8 +20,8 @@
 #include "viewport_func.h"
 #include "industry.h"
 #include "town.h"
+#include "cargo_type.h"
 #include "cheat_type.h"
-#include "newgrf_badge.h"
 #include "newgrf_badge_gui.h"
 #include "newgrf_industries.h"
 #include "newgrf_text.h"
@@ -73,18 +73,18 @@ bool _ignore_industry_restrictions;
 std::bitset<NUM_INDUSTRYTYPES> _displayed_industries; ///< Communication from the industry chain window to the smallmap window about what industries to display.
 
 /** Cargo suffix type (for which window is it requested) */
-enum CargoSuffixType : uint8_t {
-	CST_FUND,  ///< Fund-industry window
-	CST_VIEW,  ///< View-industry window
-	CST_DIR,   ///< Industry-directory window
+enum class CargoSuffixType : uint8_t {
+	Fund = 0, ///< Fund-industry window
+	View = 1, ///< View-industry window
+	Directory = 2, ///< Industry-directory window
 };
 
 /** Ways of displaying the cargo. */
-enum CargoSuffixDisplay : uint8_t {
-	CSD_CARGO,             ///< Display the cargo without sub-type (cb37 result 401).
-	CSD_CARGO_AMOUNT,      ///< Display the cargo and amount (if useful), but no sub-type (cb37 result 400 or fail).
-	CSD_CARGO_TEXT,        ///< Display then cargo and supplied string (cb37 result 800-BFF).
-	CSD_CARGO_AMOUNT_TEXT, ///< Display then cargo, amount, and string (cb37 result 000-3FF).
+enum class CargoSuffixDisplay : uint8_t {
+	None, ///< Display the cargo without sub-type (cb37 result 401).
+	Amount, ///< Display the cargo and amount (if useful), but no sub-type (cb37 result 400 or fail).
+	Text, ///< Display the cargo and supplied string (cb37 result 800-BFF).
+	AmountAndText, ///< Display the cargo, amount, and string (cb37 result 000-3FF).
 };
 
 /** Transfer storage of cargo suffix information. */
@@ -108,19 +108,19 @@ static void ShowIndustryCargoesWindow(IndustryType id);
 static void GetCargoSuffix(uint cargo, CargoSuffixType cst, const Industry *ind, IndustryType ind_type, const IndustrySpec *indspec, CargoSuffix &suffix)
 {
 	suffix.text.clear();
-	suffix.display = CSD_CARGO_AMOUNT;
+	suffix.display = CargoSuffixDisplay::Amount;
 
 	if (indspec->callback_mask.Test(IndustryCallbackMask::CargoSuffix)) {
-		TileIndex t = (cst != CST_FUND) ? ind->location.tile : INVALID_TILE;
+		TileIndex t = (cst != CargoSuffixType::Fund) ? ind->location.tile : INVALID_TILE;
 		std::array<int32_t, 16> regs100;
-		uint16_t callback = GetIndustryCallback(CBID_INDUSTRY_CARGO_SUFFIX, 0, (cst << 8) | cargo, const_cast<Industry *>(ind), ind_type, t, regs100);
+		uint16_t callback = GetIndustryCallback(CBID_INDUSTRY_CARGO_SUFFIX, 0, (to_underlying(cst) << 8) | cargo, const_cast<Industry *>(ind), ind_type, t, regs100);
 		if (callback == CALLBACK_FAILED) return;
 
 		if (indspec->grf_prop.grffile->grf_version < 8) {
 			if (GB(callback, 0, 8) == 0xFF) return;
 			if (callback < 0x400) {
 				suffix.text = GetGRFStringWithTextStack(indspec->grf_prop.grffile, GRFSTR_MISC_GRF_TEXT + callback, regs100);
-				suffix.display = CSD_CARGO_AMOUNT_TEXT;
+				suffix.display = CargoSuffixDisplay::AmountAndText;
 				return;
 			}
 			ErrorUnknownCallbackResult(indspec->grf_prop.grfid, CBID_INDUSTRY_CARGO_SUFFIX, callback);
@@ -131,14 +131,14 @@ static void GetCargoSuffix(uint cargo, CargoSuffixType cst, const Industry *ind,
 				case 0x400:
 					return;
 				case 0x401:
-					suffix.display = CSD_CARGO;
+					suffix.display = CargoSuffixDisplay::None;
 					return;
 				case 0x40E:
-					suffix.display = CSD_CARGO_TEXT;
+					suffix.display = CargoSuffixDisplay::Text;
 					suffix.text = GetGRFStringWithTextStack(indspec->grf_prop.grffile, static_cast<GRFStringID>(regs100[0]), std::span{regs100}.subspan(1));
 					return;
 				case 0x40F:
-					suffix.display = CSD_CARGO_AMOUNT_TEXT;
+					suffix.display = CargoSuffixDisplay::AmountAndText;
 					suffix.text = GetGRFStringWithTextStack(indspec->grf_prop.grffile, static_cast<GRFStringID>(regs100[0]), std::span{regs100}.subspan(1));
 					return;
 				default:
@@ -146,12 +146,12 @@ static void GetCargoSuffix(uint cargo, CargoSuffixType cst, const Industry *ind,
 			}
 			if (callback < 0x400) {
 				suffix.text = GetGRFStringWithTextStack(indspec->grf_prop.grffile, GRFSTR_MISC_GRF_TEXT + callback, regs100);
-				suffix.display = CSD_CARGO_AMOUNT_TEXT;
+				suffix.display = CargoSuffixDisplay::AmountAndText;
 				return;
 			}
 			if (callback >= 0x800 && callback < 0xC00) {
 				suffix.text = GetGRFStringWithTextStack(indspec->grf_prop.grffile, GRFSTR_MISC_GRF_TEXT + callback - 0x800, regs100);
-				suffix.display = CSD_CARGO_TEXT;
+				suffix.display = CargoSuffixDisplay::Text;
 				return;
 			}
 			ErrorUnknownCallbackResult(indspec->grf_prop.grfid, CBID_INDUSTRY_CARGO_SUFFIX, callback);
@@ -160,9 +160,10 @@ static void GetCargoSuffix(uint cargo, CargoSuffixType cst, const Industry *ind,
 	}
 }
 
-enum CargoSuffixInOut : uint8_t {
-	CARGOSUFFIX_OUT = 0,
-	CARGOSUFFIX_IN  = 1,
+/** Cargo direction for cargo suffixes. */
+enum class CargoSuffixDirection : uint8_t {
+	Out = 0, ///< Get cargo suffix for output cargoes.
+	In = 1, ///< Get cargo suffix for input cargoes.
 };
 
 /**
@@ -176,7 +177,7 @@ enum CargoSuffixInOut : uint8_t {
  * @param suffixes is filled with the suffixes
  */
 template <typename TC, typename TS>
-static inline void GetAllCargoSuffixes(CargoSuffixInOut use_input, CargoSuffixType cst, const Industry *ind, IndustryType ind_type, const IndustrySpec *indspec, const TC &cargoes, TS &suffixes)
+static inline void GetAllCargoSuffixes(CargoSuffixDirection use_input, CargoSuffixType cst, const Industry *ind, IndustryType ind_type, const IndustrySpec *indspec, const TC &cargoes, TS &suffixes)
 {
 	static_assert(std::tuple_size_v<std::remove_reference_t<decltype(cargoes)>> <= lengthof(suffixes));
 
@@ -185,26 +186,26 @@ static inline void GetAllCargoSuffixes(CargoSuffixInOut use_input, CargoSuffixTy
 		for (uint j = 0; j < lengthof(suffixes); j++) {
 			if (IsValidCargoType(cargoes[j])) {
 				uint8_t local_id = indspec->grf_prop.grffile->cargo_map[cargoes[j]]; // should we check the value for valid?
-				uint cargotype = local_id << 16 | use_input;
+				uint cargotype = local_id << 16 | to_underlying(use_input);
 				GetCargoSuffix(cargotype, cst, ind, ind_type, indspec, suffixes[j]);
 			} else {
 				suffixes[j].text.clear();
-				suffixes[j].display = CSD_CARGO;
+				suffixes[j].display = CargoSuffixDisplay::None;
 			}
 		}
 	} else {
 		/* Compatible behaviour with old 3-in-2-out scheme */
 		for (uint j = 0; j < lengthof(suffixes); j++) {
 			suffixes[j].text.clear();
-			suffixes[j].display = CSD_CARGO;
+			suffixes[j].display = CargoSuffixDisplay::None;
 		}
 		switch (use_input) {
-			case CARGOSUFFIX_OUT:
+			case CargoSuffixDirection::Out:
 				/* Handle INDUSTRY_ORIGINAL_NUM_OUTPUTS cargoes */
 				if (IsValidCargoType(cargoes[0])) GetCargoSuffix(3, cst, ind, ind_type, indspec, suffixes[0]);
 				if (IsValidCargoType(cargoes[1])) GetCargoSuffix(4, cst, ind, ind_type, indspec, suffixes[1]);
 				break;
-			case CARGOSUFFIX_IN:
+			case CargoSuffixDirection::In:
 				/* Handle INDUSTRY_ORIGINAL_NUM_INPUTS cargoes */
 				if (IsValidCargoType(cargoes[0])) GetCargoSuffix(0, cst, ind, ind_type, indspec, suffixes[0]);
 				if (IsValidCargoType(cargoes[1])) GetCargoSuffix(1, cst, ind, ind_type, indspec, suffixes[1]);
@@ -227,25 +228,25 @@ static inline void GetAllCargoSuffixes(CargoSuffixInOut use_input, CargoSuffixTy
  * @param slot accepts/produced slot number, used for old-style 3-in/2-out industries.
  * @param suffix is filled with the suffix
  */
-void GetCargoSuffix(CargoSuffixInOut use_input, CargoSuffixType cst, const Industry *ind, IndustryType ind_type, const IndustrySpec *indspec, CargoType cargo, uint8_t slot, CargoSuffix &suffix)
+void GetCargoSuffix(CargoSuffixDirection use_input, CargoSuffixType cst, const Industry *ind, IndustryType ind_type, const IndustrySpec *indspec, CargoType cargo, uint8_t slot, CargoSuffix &suffix)
 {
 	suffix.text.clear();
-	suffix.display = CSD_CARGO;
+	suffix.display = CargoSuffixDisplay::None;
 	if (!IsValidCargoType(cargo)) return;
 	if (indspec->behaviour.Test(IndustryBehaviour::CargoTypesUnlimited)) {
 		uint8_t local_id = indspec->grf_prop.grffile->cargo_map[cargo]; // should we check the value for valid?
-		uint cargotype = local_id << 16 | use_input;
+		uint cargotype = local_id << 16 | to_underlying(use_input);
 		GetCargoSuffix(cargotype, cst, ind, ind_type, indspec, suffix);
-	} else if (use_input == CARGOSUFFIX_IN) {
+	} else if (use_input == CargoSuffixDirection::In) {
 		if (slot < INDUSTRY_ORIGINAL_NUM_INPUTS) GetCargoSuffix(slot, cst, ind, ind_type, indspec, suffix);
-	} else if (use_input == CARGOSUFFIX_OUT) {
+	} else if (use_input == CargoSuffixDirection::Out) {
 		if (slot < INDUSTRY_ORIGINAL_NUM_OUTPUTS) GetCargoSuffix(slot + INDUSTRY_ORIGINAL_NUM_INPUTS, cst, ind, ind_type, indspec, suffix);
 	}
 }
 
 std::array<IndustryType, NUM_INDUSTRYTYPES> _sorted_industry_types; ///< Industry types sorted by name.
 
-/** Sort industry types by their name. */
+/** Sort industry types by their name. @copydoc GUIList::Sorter */
 static bool IndustryTypeNameSorter(const IndustryType &a, const IndustryType &b)
 {
 	int r = StrNaturalCompare(GetString(GetIndustrySpec(a)->name), GetString(GetIndustrySpec(b)->name)); // Sort by name (natural sorting).
@@ -270,54 +271,54 @@ void SortIndustryTypes()
 
 static constexpr std::initializer_list<NWidgetPart> _nested_build_industry_widgets = {
 	NWidget(NWID_HORIZONTAL),
-		NWidget(WWT_CLOSEBOX, COLOUR_DARK_GREEN),
-		NWidget(WWT_CAPTION, COLOUR_DARK_GREEN), SetStringTip(STR_FUND_INDUSTRY_CAPTION, STR_TOOLTIP_WINDOW_TITLE_DRAG_THIS),
-		NWidget(WWT_SHADEBOX, COLOUR_DARK_GREEN),
-		NWidget(WWT_DEFSIZEBOX, COLOUR_DARK_GREEN),
-		NWidget(WWT_STICKYBOX, COLOUR_DARK_GREEN),
+		NWidget(WWT_CLOSEBOX, Colours::DarkGreen),
+		NWidget(WWT_CAPTION, Colours::DarkGreen), SetStringTip(STR_FUND_INDUSTRY_CAPTION, STR_TOOLTIP_WINDOW_TITLE_DRAG_THIS),
+		NWidget(WWT_SHADEBOX, Colours::DarkGreen),
+		NWidget(WWT_DEFSIZEBOX, Colours::DarkGreen),
+		NWidget(WWT_STICKYBOX, Colours::DarkGreen),
 	EndContainer(),
-	NWidget(NWID_SELECTION, COLOUR_DARK_GREEN, WID_DPI_SCENARIO_EDITOR_PANE),
+	NWidget(NWID_SELECTION, Colours::DarkGreen, WID_DPI_SCENARIO_EDITOR_PANE),
 		NWidget(NWID_VERTICAL),
-			NWidget(WWT_TEXTBTN, COLOUR_DARK_GREEN, WID_DPI_CREATE_RANDOM_INDUSTRIES_WIDGET), SetMinimalSize(0, 12), SetFill(1, 0), SetResize(1, 0),
+			NWidget(WWT_TEXTBTN, Colours::DarkGreen, WID_DPI_CREATE_RANDOM_INDUSTRIES_WIDGET), SetMinimalSize(0, 12), SetFill(1, 0), SetResize(1, 0),
 					SetStringTip(STR_FUND_INDUSTRY_MANY_RANDOM_INDUSTRIES, STR_FUND_INDUSTRY_MANY_RANDOM_INDUSTRIES_TOOLTIP),
-			NWidget(WWT_TEXTBTN, COLOUR_DARK_GREEN, WID_DPI_REMOVE_ALL_INDUSTRIES_WIDGET), SetMinimalSize(0, 12), SetFill(1, 0), SetResize(1, 0),
+			NWidget(WWT_TEXTBTN, Colours::DarkGreen, WID_DPI_REMOVE_ALL_INDUSTRIES_WIDGET), SetMinimalSize(0, 12), SetFill(1, 0), SetResize(1, 0),
 					SetStringTip(STR_FUND_INDUSTRY_REMOVE_ALL_INDUSTRIES, STR_FUND_INDUSTRY_REMOVE_ALL_INDUSTRIES_TOOLTIP),
 		EndContainer(),
 	EndContainer(),
 	NWidget(NWID_HORIZONTAL),
-		NWidget(WWT_MATRIX, COLOUR_DARK_GREEN, WID_DPI_MATRIX_WIDGET), SetMatrixDataTip(1, 0, STR_FUND_INDUSTRY_SELECTION_TOOLTIP), SetFill(1, 0), SetResize(1, 1), SetScrollbar(WID_DPI_SCROLLBAR),
-		NWidget(NWID_VSCROLLBAR, COLOUR_DARK_GREEN, WID_DPI_SCROLLBAR),
+		NWidget(WWT_MATRIX, Colours::DarkGreen, WID_DPI_MATRIX_WIDGET), SetMatrixDataTip(1, 0, STR_FUND_INDUSTRY_SELECTION_TOOLTIP), SetFill(1, 0), SetResize(1, 1), SetScrollbar(WID_DPI_SCROLLBAR),
+		NWidget(NWID_VSCROLLBAR, Colours::DarkGreen, WID_DPI_SCROLLBAR),
 	EndContainer(),
-	NWidget(WWT_PANEL, COLOUR_DARK_GREEN, WID_DPI_INFOPANEL), SetResize(1, 0),
+	NWidget(WWT_PANEL, Colours::DarkGreen, WID_DPI_INFOPANEL), SetResize(1, 0),
 	EndContainer(),
-	NWidget(WWT_PANEL, COLOUR_DARK_GREEN), SetResize(1, 0),
+	NWidget(WWT_PANEL, Colours::DarkGreen), SetResize(1, 0),
 		NWidget(NWID_HORIZONTAL), SetPIP(2, 0, 2),
-			NWidget(WWT_LABEL, INVALID_COLOUR), SetMinimalSize(140, 14), SetStringTip(CM_STR_FUND_INDUSTRY_FORBIDDEN_TILES_TITLE),
+			NWidget(WWT_LABEL, Colours::Invalid), SetMinimalSize(140, 14), SetStringTip(CM_STR_FUND_INDUSTRY_FORBIDDEN_TILES_TITLE),
 			NWidget(NWID_SPACER), SetFill(1, 0),
 		EndContainer(),
 		NWidget(NWID_HORIZONTAL), SetPIP(2, 0, 2),
 			NWidget(NWID_SPACER), SetFill(1, 0),
-			NWidget(WWT_TEXTBTN, COLOUR_GREY, WID_DPI_FT_OFF), SetMinimalSize(60, 12),
+			NWidget(WWT_TEXTBTN, Colours::Grey, WID_DPI_FT_OFF), SetMinimalSize(60, 12),
 											SetStringTip(CM_STR_FUND_INDUSTRY_FORBIDDEN_TILES_OFF, CM_STR_FUND_INDUSTRY_FORBIDDEN_TILES_OFF_TOOLTIP),
-			NWidget(WWT_TEXTBTN, COLOUR_GREY, WID_DPI_FT_ON), SetMinimalSize(60, 12),
+			NWidget(WWT_TEXTBTN, Colours::Grey, WID_DPI_FT_ON), SetMinimalSize(60, 12),
 											SetStringTip(CM_STR_FUND_INDUSTRY_FORBIDDEN_TILES_ON, CM_STR_FUND_INDUSTRY_FORBIDDEN_TILES_ON_TOOLTIP),
 			NWidget(NWID_SPACER), SetFill(1, 0),
 		EndContainer(),
 		NWidget(NWID_SPACER), SetMinimalSize(0, 2),
 	EndContainer(),
 	NWidget(NWID_HORIZONTAL),
-		NWidget(WWT_TEXTBTN, COLOUR_DARK_GREEN, WID_DPI_DISPLAY_WIDGET), SetFill(1, 0), SetResize(1, 0),
+		NWidget(WWT_TEXTBTN, Colours::DarkGreen, WID_DPI_DISPLAY_WIDGET), SetFill(1, 0), SetResize(1, 0),
 				SetStringTip(STR_INDUSTRY_DISPLAY_CHAIN, STR_INDUSTRY_DISPLAY_CHAIN_TOOLTIP),
-		NWidget(WWT_TEXTBTN, COLOUR_DARK_GREEN, WID_DPI_FUND_WIDGET), SetFill(1, 0), SetResize(1, 0),
-		NWidget(WWT_RESIZEBOX, COLOUR_DARK_GREEN),
+		NWidget(WWT_TEXTBTN, Colours::DarkGreen, WID_DPI_FUND_WIDGET), SetFill(1, 0), SetResize(1, 0),
+		NWidget(WWT_RESIZEBOX, Colours::DarkGreen),
 	EndContainer(),
 };
 
 #if 0  // CM defined later
 /** Window definition of the dynamic place industries gui */
 static WindowDesc _build_industry_desc(
-	WDP_AUTO, "build_industry", 170, 212,
-	WC_BUILD_INDUSTRY, WC_NONE,
+	WindowPosition::Automatic, "build_industry", 170, 212,
+	WindowClass::BuildIndustry, WindowClass::None,
 	WindowDefaultFlag::Construction,
 	_nested_build_industry_widgets
 );
@@ -339,7 +340,7 @@ class BuildIndustryWindow : public Window {
 
 	void UpdateAvailability()
 	{
-		this->enabled = this->selected_type != IT_INVALID && (_game_mode == GM_EDITOR || GetIndustryProbabilityCallback(this->selected_type, IACT_USERCREATION, 1) > 0);
+		this->enabled = this->selected_type != IT_INVALID && (_game_mode == GameMode::Editor || GetIndustryProbabilityCallback(this->selected_type, IndustryAvailabilityCallType::UserCreation, 1) > 0);
 	}
 
 	void SetupArrays()
@@ -356,7 +357,7 @@ class BuildIndustryWindow : public Window {
 				/* Rule is that editor mode loads all industries.
 				 * In game mode, all non raw industries are loaded too
 				 * and raw ones are loaded only when setting allows it */
-				if (_game_mode != GM_EDITOR && indsp->IsRawIndustry() && _settings_game.construction.raw_industry_construction == 0) {
+				if (_game_mode != GameMode::Editor && indsp->IsRawIndustry() && _settings_game.construction.raw_industry_construction == 0) {
 					/* Unselect if the industry is no longer in the list */
 					if (this->selected_type == ind) this->selected_type = IT_INVALID;
 					continue;
@@ -376,7 +377,7 @@ class BuildIndustryWindow : public Window {
 
 		this->vscroll->SetCount(this->list.size());
 
-		this->cm_funding_enabled = (_game_mode == GM_EDITOR || Company::IsValidID(_local_company));  // CM
+		this->cm_funding_enabled = (_game_mode == GameMode::Editor || Company::IsValidID(_local_company));  // CM
 	}
 
 	/** Update status of the fund and display-chain widgets. */
@@ -395,7 +396,6 @@ class BuildIndustryWindow : public Window {
 	 *
 	 * @param cargolist    Array of CargoType to display
 	 * @param cargo_suffix Array of suffixes to attach to each cargo
-	 * @param cargolistlen Length of arrays
 	 * @param prefixstr    String to use for the first item
 	 * @return A formatted raw string
 	 */
@@ -429,7 +429,7 @@ public:
 		this->CreateNestedTree();
 		this->vscroll = this->GetScrollbar(WID_DPI_SCROLLBAR);
 		/* Show scenario editor tools in editor. */
-		if (_game_mode != GM_EDITOR) {
+		if (_game_mode != GameMode::Editor) {
 			this->GetWidget<NWidgetStacked>(WID_DPI_SCENARIO_EDITOR_PANE)->SetDisplayedPlane(SZSP_HORIZONTAL);
 		}
 		this->FinishInitNested(0);
@@ -444,10 +444,10 @@ public:
 
 	void OnInit() override
 	{
-		this->badge_classes = GUIBadgeClasses{GSF_INDUSTRIES};
+		this->badge_classes = GUIBadgeClasses{GrfSpecFeature::Industries};
 
 		/* Width of the legend blob -- slightly larger than the smallmap legend blob. */
-		this->legend.height = GetCharacterHeight(FS_SMALL);
+		this->legend.height = GetCharacterHeight(FontSize::Small);
 		this->legend.width = this->legend.height * 9 / 6;
 
 		this->SetupArrays();
@@ -457,7 +457,7 @@ public:
 	{
 		switch (widget) {
 			case WID_DPI_MATRIX_WIDGET: {
-				Dimension count = GetStringBoundingBox(GetString(STR_JUST_COMMA, GetParamMaxDigits(4)), FS_SMALL);
+				Dimension count = GetStringBoundingBox(GetString(STR_JUST_COMMA, GetParamMaxDigits(4)), FontSize::Small);
 				Dimension d{};
 				for (const auto &indtype : this->list) {
 					d = maxdim(d, GetStringBoundingBox(GetIndustrySpec(indtype)->name));
@@ -471,18 +471,18 @@ public:
 
 			case WID_DPI_INFOPANEL: {
 				/* Extra line for cost outside of editor. */
-				int height = 2 + (_game_mode == GM_EDITOR ? 0 : 1);
+				int height = 2 + (_game_mode == GameMode::Editor ? 0 : 1);
 				uint extra_lines_req = 0;
 				uint extra_lines_prd = 0;
 				uint extra_lines_newgrf = 0;
-				uint max_minwidth = GetCharacterHeight(FS_NORMAL) * MAX_MINWIDTH_LINEHEIGHTS;
+				uint max_minwidth = GetCharacterHeight(FontSize::Normal) * MAX_MINWIDTH_LINEHEIGHTS;
 				Dimension d = {0, 0};
 				for (const auto &indtype : this->list) {
 					const IndustrySpec *indsp = GetIndustrySpec(indtype);
 					CargoSuffix cargo_suffix[std::tuple_size_v<decltype(indsp->accepts_cargo)>];
 
 					/* Measure the accepted cargoes, if any. */
-					GetAllCargoSuffixes(CARGOSUFFIX_IN, CST_FUND, nullptr, indtype, indsp, indsp->accepts_cargo, cargo_suffix);
+					GetAllCargoSuffixes(CargoSuffixDirection::In, CargoSuffixType::Fund, nullptr, indtype, indsp, indsp->accepts_cargo, cargo_suffix);
 					std::string cargostring = this->MakeCargoListString(indsp->accepts_cargo, cargo_suffix, STR_INDUSTRY_VIEW_REQUIRES_N_CARGO);
 					Dimension strdim = GetStringBoundingBox(cargostring);
 					if (strdim.width > max_minwidth) {
@@ -492,7 +492,7 @@ public:
 					d = maxdim(d, strdim);
 
 					/* Measure the produced cargoes, if any. */
-					GetAllCargoSuffixes(CARGOSUFFIX_OUT, CST_FUND, nullptr, indtype, indsp, indsp->produced_cargo, cargo_suffix);
+					GetAllCargoSuffixes(CargoSuffixDirection::Out, CargoSuffixType::Fund, nullptr, indtype, indsp, indsp->produced_cargo, cargo_suffix);
 					cargostring = this->MakeCargoListString(indsp->produced_cargo, cargo_suffix, STR_INDUSTRY_VIEW_PRODUCES_N_CARGO);
 					strdim = GetStringBoundingBox(cargostring);
 					if (strdim.width > max_minwidth) {
@@ -509,7 +509,7 @@ public:
 
 				/* Set it to something more sane :) */
 				height += extra_lines_prd + extra_lines_req + extra_lines_newgrf;
-				size.height = height * GetCharacterHeight(FS_NORMAL) + padding.height;
+				size.height = height * GetCharacterHeight(FontSize::Normal) + padding.height;
 				size.width = d.width + padding.width;
 				break;
 			}
@@ -532,7 +532,7 @@ public:
 			case WID_DPI_FUND_WIDGET:
 				/* Raw industries might be prospected. Show this fact by changing the string
 				 * In Editor, you just build, while ingame, or you fund or you prospect */
-				if (_game_mode == GM_EDITOR) {
+				if (_game_mode == GameMode::Editor) {
 					/* We've chosen many random industries but no industries have been specified */
 					return GetString(STR_FUND_INDUSTRY_BUILD_NEW_INDUSTRY);
 				}
@@ -570,19 +570,19 @@ public:
 
 					Rect tr = text;
 					if (badge_column_widths.size() >= 1 && badge_column_widths[0] > 0) {
-						DrawBadgeColumn(tr.WithWidth(badge_column_widths[0], rtl), 0, this->badge_classes, indsp->badges, GSF_INDUSTRIES, std::nullopt, PAL_NONE);
+						DrawBadgeColumn(tr.WithWidth(badge_column_widths[0], rtl), 0, this->badge_classes, indsp->badges, GrfSpecFeature::Industries, std::nullopt, PAL_NONE);
 						tr = tr.Indent(badge_column_widths[0], rtl);
 					}
 					if (badge_column_widths.size() >= 2 && badge_column_widths[1] > 0) {
-						DrawBadgeColumn(tr.WithWidth(badge_column_widths[1], !rtl), 0, this->badge_classes, indsp->badges, GSF_INDUSTRIES, std::nullopt, PAL_NONE);
+						DrawBadgeColumn(tr.WithWidth(badge_column_widths[1], !rtl), 0, this->badge_classes, indsp->badges, GrfSpecFeature::Industries, std::nullopt, PAL_NONE);
 						tr = tr.Indent(badge_column_widths[1], !rtl);
 					}
 
 					/* Draw the name of the industry in white is selected, otherwise, in orange */
-					DrawString(tr, indsp->name, selected ? TC_WHITE : TC_ORANGE);
+					DrawString(tr, indsp->name, selected ? TextColour::White : TextColour::Orange);
 					GfxFillRect(icon, selected ? PC_WHITE : PC_BLACK);
 					GfxFillRect(icon.Shrink(WidgetDimensions::scaled.bevel), indsp->map_colour);
-					DrawString(tr, GetString(STR_JUST_COMMA, Industry::GetIndustryTypeCount(type)), TC_BLACK, SA_RIGHT, false, FS_SMALL);
+					DrawString(tr, GetString(STR_JUST_COMMA, Industry::GetIndustryTypeCount(type)), TextColour::Black, AlignmentH::End, false, FontSize::Small);
 
 					text = text.Translate(0, this->resize.step_height);
 					icon = icon.Translate(0, this->resize.step_height);
@@ -600,24 +600,24 @@ public:
 
 				const IndustrySpec *indsp = GetIndustrySpec(this->selected_type);
 
-				if (_game_mode != GM_EDITOR) {
+				if (_game_mode != GameMode::Editor) {
 					DrawString(ir, GetString(STR_FUND_INDUSTRY_INDUSTRY_BUILD_COST, indsp->GetConstructionCost()));
-					ir.top += GetCharacterHeight(FS_NORMAL);
+					ir.top += GetCharacterHeight(FontSize::Normal);
 				}
 
 				CargoSuffix cargo_suffix[std::tuple_size_v<decltype(indsp->accepts_cargo)>];
 
 				/* Draw the accepted cargoes, if any. Otherwise, will print "Nothing". */
-				GetAllCargoSuffixes(CARGOSUFFIX_IN, CST_FUND, nullptr, this->selected_type, indsp, indsp->accepts_cargo, cargo_suffix);
+				GetAllCargoSuffixes(CargoSuffixDirection::In, CargoSuffixType::Fund, nullptr, this->selected_type, indsp, indsp->accepts_cargo, cargo_suffix);
 				std::string cargostring = this->MakeCargoListString(indsp->accepts_cargo, cargo_suffix, STR_INDUSTRY_VIEW_REQUIRES_N_CARGO);
 				ir.top = DrawStringMultiLine(ir, cargostring);
 
 				/* Draw the produced cargoes, if any. Otherwise, will print "Nothing". */
-				GetAllCargoSuffixes(CARGOSUFFIX_OUT, CST_FUND, nullptr, this->selected_type, indsp, indsp->produced_cargo, cargo_suffix);
+				GetAllCargoSuffixes(CargoSuffixDirection::Out, CargoSuffixType::Fund, nullptr, this->selected_type, indsp, indsp->produced_cargo, cargo_suffix);
 				cargostring = this->MakeCargoListString(indsp->produced_cargo, cargo_suffix, STR_INDUSTRY_VIEW_PRODUCES_N_CARGO);
 				ir.top = DrawStringMultiLine(ir, cargostring);
 
-				ir.top = DrawBadgeNameList(ir, indsp->badges, GSF_INDUSTRIES);
+				ir.top = DrawBadgeNameList(ir, indsp->badges, GrfSpecFeature::Industries);
 
 				/* Get the additional purchase info text, if it has not already been queried. */
 				if (indsp->callback_mask.Test(IndustryCallbackMask::FundMoreText)) {
@@ -633,7 +633,7 @@ public:
 							str = GetGRFStringWithTextStack(indsp->grf_prop.grffile, GRFSTR_MISC_GRF_TEXT + callback_res, regs100);
 						}
 						if (!str.empty()) {
-							DrawStringMultiLine(ir, str, TC_YELLOW);
+							DrawStringMultiLine(ir, str, TextColour::Yellow);
 						}
 					}
 				}
@@ -647,13 +647,13 @@ public:
 		if (!confirmed) return;
 
 		if (Town::GetNumItems() == 0) {
-			ShowErrorMessage(GetEncodedString(STR_ERROR_CAN_T_GENERATE_INDUSTRIES), GetEncodedString(STR_ERROR_MUST_FOUND_TOWN_FIRST), WL_INFO);
+			ShowErrorMessage(GetEncodedString(STR_ERROR_CAN_T_GENERATE_INDUSTRIES), GetEncodedString(STR_ERROR_MUST_FOUND_TOWN_FIRST), WarningLevel::Info);
 		} else {
-			Backup<bool> old_generating_world(_generating_world, true);
+			Map::CountLandTiles();
+			AutoRestoreBackup old_generating_world(_generating_world, true);
 			BasePersistentStorageArray::SwitchMode(PSM_ENTER_GAMELOOP);
 			GenerateIndustries();
 			BasePersistentStorageArray::SwitchMode(PSM_LEAVE_GAMELOOP);
-			old_generating_world.Restore();
 		}
 	}
 
@@ -665,8 +665,8 @@ public:
 
 		/* Clear farmland. */
 		for (const auto tile : Map::Iterate()) {
-			if (IsTileType(tile, MP_CLEAR) && GetClearGround(tile) == CLEAR_FIELDS) {
-				MakeClear(tile, CLEAR_GRASS, 3);
+			if (IsTileType(tile, TileType::Clear) && GetClearGround(tile) == ClearGround::Fields) {
+				MakeClear(tile, ClearGround::Grass, 3);
 			}
 		}
 
@@ -677,7 +677,7 @@ public:
 	{
 		switch (widget) {
 			case WID_DPI_CREATE_RANDOM_INDUSTRIES_WIDGET: {
-				assert(_game_mode == GM_EDITOR);
+				assert(_game_mode == GameMode::Editor);
 				this->HandleButtonClick(WID_DPI_CREATE_RANDOM_INDUSTRIES_WIDGET);
 				ShowQuery(
 					GetEncodedString(STR_FUND_INDUSTRY_MANY_RANDOM_INDUSTRIES_CAPTION),
@@ -687,7 +687,7 @@ public:
 			}
 
 			case WID_DPI_REMOVE_ALL_INDUSTRIES_WIDGET: {
-				assert(_game_mode == GM_EDITOR);
+				assert(_game_mode == GameMode::Editor);
 				this->HandleButtonClick(WID_DPI_REMOVE_ALL_INDUSTRIES_WIDGET);
 				ShowQuery(
 					GetEncodedString(STR_FUND_INDUSTRY_REMOVE_ALL_INDUSTRIES_CAPTION),
@@ -710,7 +710,7 @@ public:
 					this->SetDirty();
 
 					if (_thd.GetCallbackWnd() == this &&
-							((_game_mode != GM_EDITOR && _settings_game.construction.raw_industry_construction == 2 && indsp != nullptr && indsp->IsRawIndustry()) || !this->enabled)) {
+							((_game_mode != GameMode::Editor && _settings_game.construction.raw_industry_construction == 2 && indsp != nullptr && indsp->IsRawIndustry()) || !this->enabled)) {
 						/* Reset the button state if going to prospecting or "build many industries" */
 						this->RaiseButtons();
 						ResetObjectToPlace();
@@ -728,8 +728,8 @@ public:
 
 			case WID_DPI_FUND_WIDGET: {
 				if (this->selected_type != IT_INVALID) {
-					if (_game_mode != GM_EDITOR && _settings_game.construction.raw_industry_construction == 2 && GetIndustrySpec(this->selected_type)->IsRawIndustry()) {
-						Command<CMD_BUILD_INDUSTRY>::Post(STR_ERROR_CAN_T_CONSTRUCT_THIS_INDUSTRY, TileIndex{}, this->selected_type, 0, false, InteractiveRandom());
+					if (_game_mode != GameMode::Editor && _settings_game.construction.raw_industry_construction == 2 && GetIndustrySpec(this->selected_type)->IsRawIndustry()) {
+						Command<Commands::BuildIndustry>::Post(STR_ERROR_CAN_T_CONSTRUCT_THIS_INDUSTRY, TileIndex{}, this->selected_type, 0, false, InteractiveRandom());
 						this->HandleButtonClick(WID_DPI_FUND_WIDGET);
 					} else {
 						HandlePlacePushButton(this, WID_DPI_FUND_WIDGET, SPR_CURSOR_INDUSTRY, HT_RECT, CM_DDSP_FUND_INDUSTRY);
@@ -765,11 +765,11 @@ public:
 		// uint32_t layout_index = InteractiveRandomRange((uint32_t)indsp->layouts.size());
 		uint32_t layout_index = _cm_funding_layout;
 
-		if (_game_mode == GM_EDITOR) {
+		if (_game_mode == GameMode::Editor) {
 			/* Show error if no town exists at all */
 			if (Town::GetNumItems() == 0) {
 				ShowErrorMessage(GetEncodedString(STR_ERROR_CAN_T_BUILD_HERE, indsp->name),
-					GetEncodedString(STR_ERROR_MUST_FOUND_TOWN_FIRST), WL_INFO, pt.x, pt.y);
+					GetEncodedString(STR_ERROR_MUST_FOUND_TOWN_FIRST), WarningLevel::Info, pt.x, pt.y);
 				return;
 			}
 
@@ -777,10 +777,10 @@ public:
 			AutoRestoreBackup backup_generating_world(_generating_world, true);
 			AutoRestoreBackup backup_ignore_industry_restritions(_ignore_industry_restrictions, true);
 
-			Command<CMD_BUILD_INDUSTRY>::Post(STR_ERROR_CAN_T_CONSTRUCT_THIS_INDUSTRY, tile, this->selected_type, layout_index, false, seed);
+			Command<Commands::BuildIndustry>::Post(STR_ERROR_CAN_T_CONSTRUCT_THIS_INDUSTRY, tile, this->selected_type, layout_index, false, seed);
 			_cm_funding_layout = InteractiveRandomRange((uint32_t)indsp->layouts.size());
 		} else {
-			success = Command<CMD_BUILD_INDUSTRY>::Post(STR_ERROR_CAN_T_CONSTRUCT_THIS_INDUSTRY, tile, this->selected_type, layout_index, false, seed);
+			success = Command<Commands::BuildIndustry>::Post(STR_ERROR_CAN_T_CONSTRUCT_THIS_INDUSTRY, tile, this->selected_type, layout_index, false, seed);
 		}
 
 		/* If an industry has been built, just reset the cursor and the system */
@@ -789,7 +789,7 @@ public:
 
 	const IntervalTimer<TimerWindow> update_interval = {std::chrono::seconds(3), [this](auto) {
 		citymania::UpdateIndustryHighlight();
-		if (_game_mode == GM_EDITOR) return;
+		if (_game_mode == GameMode::Editor) return;
 		if (this->selected_type == IT_INVALID) return;
 
 		bool enabled = this->enabled;
@@ -832,8 +832,8 @@ public:
 					size_t num_layouts = indspec->layouts.size();
 					MarkTileDirtyByTile(TileVirtXY(_thd.pos.x, _thd.pos.y)); // redraw tile selection
 					_cm_funding_layout = (_cm_funding_layout + 1) % num_layouts;
-					return ES_HANDLED;
-				} else return ES_NOT_HANDLED;
+					return EventState::Handled;
+				} else return EventState::NotHandled;
 		}
 		return Window::OnHotkey(hotkey);
 	}
@@ -849,8 +849,8 @@ public:
 
 /** Window definition of the dynamic place industries gui */
 static WindowDesc _build_industry_desc(
-	WDP_AUTO, "build_industry", 170, 212,
-	WC_BUILD_INDUSTRY, WC_NONE,
+	WindowPosition::Automatic, "build_industry", 170, 212,
+	WindowClass::BuildIndustry, WindowClass::None,
 	WindowDefaultFlag::Construction,
 	_nested_build_industry_widgets,
 	&BuildIndustryWindow::hotkeys  // CM
@@ -860,8 +860,8 @@ static WindowDesc _build_industry_desc(
 void ShowBuildIndustryWindow()
 {
 	// CM always enable window to allow checking stuff as a spectator
-	// if (_game_mode != GM_EDITOR && !Company::IsValidID(_local_company)) return;
-	if (BringWindowToFrontById(WC_BUILD_INDUSTRY, 0)) return;
+	// if (_game_mode != GameMode::Editor && !Company::IsValidID(_local_company)) return;
+	if (BringWindowToFrontById(WindowClass::BuildIndustry, 0)) return;
 	new BuildIndustryWindow(_build_industry_desc);
 }
 
@@ -871,7 +871,7 @@ static inline bool IsProductionAlterable(const Industry *i)
 {
 	const IndustrySpec *is = GetIndustrySpec(i->type);
 	bool has_prod = std::any_of(std::begin(is->production_rate), std::end(is->production_rate), [](auto rate) { return rate != 0; });
-	return ((_game_mode == GM_EDITOR || _cheats.setup_prod.value) &&
+	return ((_game_mode == GameMode::Editor || _cheats.setup_prod.value) &&
 			(has_prod || is->IsRawIndustry()) &&
 			!_networking);
 }
@@ -879,24 +879,23 @@ static inline bool IsProductionAlterable(const Industry *i)
 class IndustryViewWindow : public Window
 {
 	/** Modes for changing production */
-	enum Editability : uint8_t {
-		EA_NONE,              ///< Not alterable
-		EA_MULTIPLIER,        ///< Allow changing the production multiplier
-		EA_RATE,              ///< Allow changing the production rates
+	enum class Editability : uint8_t {
+		None, ///< Not alterable
+		Multiplier, ///< Allow changing the production multiplier
+		Rate, ///< Allow changing the production rates
 	};
 
-	/** Specific lines in the info panel */
-	enum InfoLine : uint8_t {
-		IL_NONE,              ///< No line
-		IL_MULTIPLIER,        ///< Production multiplier
-		IL_RATE1,             ///< Production rate of cargo 1
-		IL_RATE2,             ///< Production rate of cargo 2
-	};
+	/** Clicked cargo line in the info panel. */
+	using ClickedCargoLine = int8_t;
+
+	/* Special clicked cargo line values. */
+	static constexpr ClickedCargoLine CCL_NONE = -1; ///< No cargo line has been clicked.
+	static constexpr ClickedCargoLine CCL_MULTIPLIER = -2; ///< Product multiplier line is clicked.
 
 	Dimension cargo_icon_size{}; ///< Largest cargo icon dimension.
 	Editability editable{}; ///< Mode for changing production
-	InfoLine editbox_line = IL_NONE; ///< The line clicked to open the edit box
-	InfoLine clicked_line = IL_NONE; ///< The line of the button that has been clicked
+	ClickedCargoLine editbox_line = CCL_NONE; ///< The line clicked to open the edit box
+	ClickedCargoLine clicked_line = CCL_NONE; ///< The line of the button that has been clicked
 	uint8_t clicked_button = 0; ///< The button that has been clicked (to raise)
 	int production_offset_y = 0; ///< The offset of the production texts/buttons
 	int info_height = 0; ///< Height needed for the #WID_IV_INFO panel
@@ -906,11 +905,11 @@ public:
 	IndustryViewWindow(WindowDesc &desc, WindowNumber window_number) : Window(desc)
 	{
 		this->flags.Set(WindowFlag::DisableVpScroll);
-		this->info_height = WidgetDimensions::scaled.framerect.Vertical() + 2 * GetCharacterHeight(FS_NORMAL); // Info panel has at least two lines text.
+		this->info_height = WidgetDimensions::scaled.framerect.Vertical() + 2 * GetCharacterHeight(FontSize::Normal); // Info panel has at least two lines text.
 
 		this->InitNested(window_number);
 		NWidgetViewport *nvp = this->GetWidget<NWidgetViewport>(WID_IV_VIEWPORT);
-		nvp->InitializeViewport(this, Industry::Get(window_number)->location.GetCenterTile(), ScaleZoomGUI(ZoomLevel::Industry));
+		nvp->InitializeViewport(this, Industry::Get(window_number)->location.GetCentreTile(), ScaleZoomGUI(ZoomLevel::Industry));
 
 		const Industry *i = Industry::Get(window_number);
 		if (!i->IsCargoProduced() && !i->IsCargoAccepted()) this->DisableWidget(WID_IV_GRAPH);
@@ -918,15 +917,16 @@ public:
 		this->InvalidateData();
 	}
 
-	~IndustryViewWindow()
+	/** Close the industry production window. */
+	~IndustryViewWindow() override
 	{
-		CloseWindowById(WC_INDUSTRY_PRODUCTION, this->window_number, false);
+		CloseWindowById(WindowClass::IndustryProductionGraph, this->window_number, false);
 	}
 
 	void OnInit() override
 	{
 		/* This only used when the cheat to alter industry production is enabled */
-		this->cheat_line_height = std::max(SETTING_BUTTON_HEIGHT + WidgetDimensions::scaled.vsep_normal, GetCharacterHeight(FS_NORMAL));
+		this->cheat_line_height = std::max(SETTING_BUTTON_HEIGHT + WidgetDimensions::scaled.vsep_normal, GetCharacterHeight(FontSize::Normal));
 		this->cargo_icon_size = GetLargestCargoIconSize();
 	}
 
@@ -950,7 +950,7 @@ public:
 		bool rtl = _current_text_dir == TD_RTL;
 		SpriteID icon = CargoSpec::Get(cargo_type)->GetCargoIcon();
 		Dimension d = GetSpriteSize(icon);
-		Rect ir = r.WithWidth(this->cargo_icon_size.width, rtl).WithHeight(GetCharacterHeight(FS_NORMAL));
+		Rect ir = r.WithWidth(this->cargo_icon_size.width, rtl).WithHeight(GetCharacterHeight(FontSize::Normal));
 		DrawSprite(icon, PAL_NONE, CentreBounds(ir.left, ir.right, d.width), CentreBounds(ir.top, ir.bottom, this->cargo_icon_size.height));
 	}
 
@@ -958,10 +958,10 @@ public:
 	{
 		auto params = MakeParameters(CargoSpec::Get(ac.cargo)->name, ac.cargo, ac.waiting, suffix.text);
 		switch (suffix.display) {
-			case CSD_CARGO_AMOUNT_TEXT: return GetStringWithArgs(STR_INDUSTRY_VIEW_ACCEPT_CARGO_AMOUNT_SUFFIX, params);
-			case CSD_CARGO_TEXT: return GetStringWithArgs(STR_INDUSTRY_VIEW_ACCEPT_CARGO_SUFFIX, params);
-			case CSD_CARGO_AMOUNT: return GetStringWithArgs(STR_INDUSTRY_VIEW_ACCEPT_CARGO_AMOUNT_NOSUFFIX, params);
-			case CSD_CARGO: return GetStringWithArgs(STR_INDUSTRY_VIEW_ACCEPT_CARGO_NOSUFFIX, params);
+			case CargoSuffixDisplay::AmountAndText: return GetStringWithArgs(STR_INDUSTRY_VIEW_ACCEPT_CARGO_AMOUNT_SUFFIX, params);
+			case CargoSuffixDisplay::Text: return GetStringWithArgs(STR_INDUSTRY_VIEW_ACCEPT_CARGO_SUFFIX, params);
+			case CargoSuffixDisplay::Amount: return GetStringWithArgs(STR_INDUSTRY_VIEW_ACCEPT_CARGO_AMOUNT_NOSUFFIX, params);
+			case CargoSuffixDisplay::None: return GetStringWithArgs(STR_INDUSTRY_VIEW_ACCEPT_CARGO_NOSUFFIX, params);
 			default: NOT_REACHED();
 		}
 	}
@@ -985,7 +985,7 @@ public:
 
 		if (i->prod_level == PRODLEVEL_CLOSURE) {
 			DrawString(ir, STR_INDUSTRY_VIEW_INDUSTRY_ANNOUNCED_CLOSURE);
-			ir.top += GetCharacterHeight(FS_NORMAL) + WidgetDimensions::scaled.vsep_wide;
+			ir.top += GetCharacterHeight(FontSize::Normal) + WidgetDimensions::scaled.vsep_wide;
 		}
 
 		const int label_indent = WidgetDimensions::scaled.hsep_normal + this->cargo_icon_size.width;
@@ -996,24 +996,24 @@ public:
 			has_accept = true;
 			if (first) {
 				DrawString(ir, STR_INDUSTRY_VIEW_REQUIRES);
-				ir.top += GetCharacterHeight(FS_NORMAL);
+				ir.top += GetCharacterHeight(FontSize::Normal);
 				first = false;
 			}
 
 			DrawCargoIcon(ir, a.cargo);
 
 			CargoSuffix suffix;
-			GetCargoSuffix(CARGOSUFFIX_IN, CST_VIEW, i, i->type, ind, a.cargo, &a - i->accepted.data(), suffix);
+			GetCargoSuffix(CargoSuffixDirection::In, CargoSuffixType::View, i, i->type, ind, a.cargo, &a - i->accepted.data(), suffix);
 			/* if the industry is not stockpiling then don't show amount in the acceptance display. */
-			if (!stockpiling && suffix.display == CSD_CARGO_AMOUNT_TEXT) suffix.display = CSD_CARGO_TEXT;
-			if (!stockpiling && suffix.display == CSD_CARGO_AMOUNT) suffix.display = CSD_CARGO;
+			if (!stockpiling && suffix.display == CargoSuffixDisplay::AmountAndText) suffix.display = CargoSuffixDisplay::Text;
+			if (!stockpiling && suffix.display == CargoSuffixDisplay::Amount) suffix.display = CargoSuffixDisplay::None;
 
 			DrawString(ir.Indent(label_indent, rtl), this->GetAcceptedCargoString(a, suffix));
-			ir.top += GetCharacterHeight(FS_NORMAL);
+			ir.top += GetCharacterHeight(FontSize::Normal);
 		}
 
-		int line_height = this->editable == EA_RATE ? this->cheat_line_height : GetCharacterHeight(FS_NORMAL);
-		int text_y_offset = (line_height - GetCharacterHeight(FS_NORMAL)) / 2;
+		int line_height = this->editable == Editability::Rate ? this->cheat_line_height : GetCharacterHeight(FontSize::Normal);
+		int text_y_offset = (line_height - GetCharacterHeight(FontSize::Normal)) / 2;
 		int button_y_offset = (line_height - SETTING_BUTTON_HEIGHT) / 2;
 		first = true;
 		for (const auto &p : i->produced) {
@@ -1021,36 +1021,36 @@ public:
 			if (first) {
 				if (has_accept) ir.top += WidgetDimensions::scaled.vsep_wide;
 				DrawString(ir, TimerGameEconomy::UsingWallclockUnits() ? STR_INDUSTRY_VIEW_PRODUCTION_LAST_MINUTE_TITLE : STR_INDUSTRY_VIEW_PRODUCTION_LAST_MONTH_TITLE);
-				ir.top += GetCharacterHeight(FS_NORMAL);
-				if (this->editable == EA_RATE) this->production_offset_y = ir.top;
+				ir.top += GetCharacterHeight(FontSize::Normal);
+				if (this->editable == Editability::Rate) this->production_offset_y = ir.top;
 				first = false;
 			}
 
 			DrawCargoIcon(ir, p.cargo);
 
 			CargoSuffix suffix;
-			GetCargoSuffix(CARGOSUFFIX_OUT, CST_VIEW, i, i->type, ind, p.cargo, &p - i->produced.data(), suffix);
+			GetCargoSuffix(CargoSuffixDirection::Out, CargoSuffixType::View, i, i->type, ind, p.cargo, &p - i->produced.data(), suffix);
 
-			DrawString(ir.Indent(label_indent + (this->editable == EA_RATE ? SETTING_BUTTON_WIDTH + WidgetDimensions::scaled.hsep_normal : 0), rtl).Translate(0, text_y_offset),
+			DrawString(ir.Indent(label_indent + (this->editable == Editability::Rate ? SETTING_BUTTON_WIDTH + WidgetDimensions::scaled.hsep_normal : 0), rtl).Translate(0, text_y_offset),
 				GetString(STR_INDUSTRY_VIEW_TRANSPORTED, p.cargo, p.history[LAST_MONTH].production, suffix.text, ToPercent8(p.history[LAST_MONTH].PctTransported())));
 			/* Let's put out those buttons.. */
-			if (this->editable == EA_RATE) {
-				DrawArrowButtons(ir.Indent(label_indent, rtl).WithWidth(SETTING_BUTTON_WIDTH, rtl).left, ir.top + button_y_offset, COLOUR_YELLOW, (this->clicked_line == IL_RATE1 + (&p - i->produced.data())) ? this->clicked_button : 0,
+			if (this->editable == Editability::Rate) {
+				DrawArrowButtons(ir.Indent(label_indent, rtl).WithWidth(SETTING_BUTTON_WIDTH, rtl).left, ir.top + button_y_offset, Colours::Yellow, (this->clicked_line == &p - i->produced.data()) ? this->clicked_button : 0,
 						p.rate > 0, p.rate < 255);
 			}
 			ir.top += line_height;
 		}
 
 		/* Display production multiplier if editable */
-		if (this->editable == EA_MULTIPLIER) {
+		if (this->editable == Editability::Multiplier) {
 			line_height = this->cheat_line_height;
-			text_y_offset = (line_height - GetCharacterHeight(FS_NORMAL)) / 2;
+			text_y_offset = (line_height - GetCharacterHeight(FontSize::Normal)) / 2;
 			button_y_offset = (line_height - SETTING_BUTTON_HEIGHT) / 2;
 			ir.top += WidgetDimensions::scaled.vsep_wide;
 			this->production_offset_y = ir.top;
 			DrawString(ir.Indent(label_indent + SETTING_BUTTON_WIDTH + WidgetDimensions::scaled.hsep_normal, rtl).Translate(0, text_y_offset),
 					GetString(STR_INDUSTRY_VIEW_PRODUCTION_LEVEL, RoundDivSU(i->prod_level * 100, PRODLEVEL_DEFAULT)));
-			DrawArrowButtons(ir.Indent(label_indent, rtl).WithWidth(SETTING_BUTTON_WIDTH, rtl).left, ir.top + button_y_offset, COLOUR_YELLOW, (this->clicked_line == IL_MULTIPLIER) ? this->clicked_button : 0,
+			DrawArrowButtons(ir.Indent(label_indent, rtl).WithWidth(SETTING_BUTTON_WIDTH, rtl).left, ir.top + button_y_offset, Colours::Yellow, (this->clicked_line == CCL_MULTIPLIER) ? this->clicked_button : 0,
 					i->prod_level > PRODLEVEL_MINIMUM, i->prod_level < PRODLEVEL_MAXIMUM);
 			ir.top += line_height;
 		}
@@ -1070,14 +1070,14 @@ public:
 				}
 				if (!str.empty()) {
 					ir.top += WidgetDimensions::scaled.vsep_wide;
-					ir.top = DrawStringMultiLine(ir, str, TC_YELLOW);
+					ir.top = DrawStringMultiLine(ir, str, TextColour::Yellow);
 				}
 			}
 		}
 
 		if (!i->text.empty()) {
 			ir.top += WidgetDimensions::scaled.vsep_wide;
-			ir.top = DrawStringMultiLine(ir, i->text.GetDecodedString(), TC_BLACK);
+			ir.top = DrawStringMultiLine(ir, i->text.GetDecodedString(), TextColour::Black);
 		}
 
 		/* Return required bottom position, the last pixel row plus some padding. */
@@ -1101,30 +1101,30 @@ public:
 		switch (widget) {
 			case WID_IV_INFO: {
 				Industry *i = Industry::Get(this->window_number);
-				InfoLine line = IL_NONE;
+				ClickedCargoLine line = CCL_NONE;
 
 				switch (this->editable) {
-					case EA_NONE: break;
+					case Editability::None: break;
 
-					case EA_MULTIPLIER:
-						if (IsInsideBS(pt.y, this->production_offset_y, this->cheat_line_height)) line = IL_MULTIPLIER;
+					case Editability::Multiplier:
+						if (IsInsideBS(pt.y, this->production_offset_y, this->cheat_line_height)) line = CCL_MULTIPLIER;
 						break;
 
-					case EA_RATE:
+					case Editability::Rate:
 						if (pt.y >= this->production_offset_y) {
 							int row = (pt.y - this->production_offset_y) / this->cheat_line_height;
 							for (auto itp = std::begin(i->produced); itp != std::end(i->produced); ++itp) {
 								if (!IsValidCargoType(itp->cargo)) continue;
 								row--;
 								if (row < 0) {
-									line = (InfoLine)(IL_RATE1 + (itp - std::begin(i->produced)));
+									line = itp - std::begin(i->produced);
 									break;
 								}
 							}
 						}
 						break;
 				}
-				if (line == IL_NONE) return;
+				if (line == CCL_NONE) return;
 
 				bool rtl = _current_text_dir == TD_RTL;
 				Rect r = this->GetWidget<NWidgetBase>(widget)->GetCurrentRect().Shrink(WidgetDimensions::scaled.framerect).Indent(this->cargo_icon_size.width + WidgetDimensions::scaled.hsep_normal, rtl);
@@ -1133,7 +1133,7 @@ public:
 					/* Clicked buttons, decrease or increase production */
 					bool decrease = r.WithWidth(SETTING_BUTTON_WIDTH / 2, rtl).Contains(pt);
 					switch (this->editable) {
-						case EA_MULTIPLIER:
+						case Editability::Multiplier:
 							if (decrease) {
 								if (i->prod_level <= PRODLEVEL_MINIMUM) return;
 								i->prod_level = static_cast<uint8_t>(std::max<uint>(i->prod_level / 2, PRODLEVEL_MINIMUM));
@@ -1143,15 +1143,15 @@ public:
 							}
 							break;
 
-						case EA_RATE:
+						case Editability::Rate:
 							if (decrease) {
-								if (i->produced[line - IL_RATE1].rate <= 0) return;
-								i->produced[line - IL_RATE1].rate = std::max(i->produced[line - IL_RATE1].rate / 2, 0);
+								if (i->produced[line].rate <= 0) return;
+								i->produced[line].rate = std::max(i->produced[line].rate / 2, 0);
 							} else {
-								if (i->produced[line - IL_RATE1].rate >= 255) return;
+								if (i->produced[line].rate >= 255) return;
 								/* a zero production industry is unlikely to give anything but zero, so push it a little bit */
-								int new_prod = i->produced[line - IL_RATE1].rate == 0 ? 1 : i->produced[line - IL_RATE1].rate * 2;
-								i->produced[line - IL_RATE1].rate = ClampTo<uint8_t>(new_prod);
+								int new_prod = i->produced[line].rate == 0 ? 1 : i->produced[line].rate * 2;
+								i->produced[line].rate = ClampTo<uint8_t>(new_prod);
 							}
 							break;
 
@@ -1167,12 +1167,12 @@ public:
 					/* clicked the text */
 					this->editbox_line = line;
 					switch (this->editable) {
-						case EA_MULTIPLIER:
+						case Editability::Multiplier:
 							ShowQueryString(GetString(STR_JUST_INT, RoundDivSU(i->prod_level * 100, PRODLEVEL_DEFAULT)), STR_CONFIG_GAME_PRODUCTION_LEVEL, 10, this, CS_ALPHANUMERAL, {});
 							break;
 
-						case EA_RATE:
-							ShowQueryString(GetString(STR_JUST_INT, i->produced[line - IL_RATE1].rate * 8), STR_CONFIG_GAME_PRODUCTION, 10, this, CS_ALPHANUMERAL, {});
+						case Editability::Rate:
+							ShowQueryString(GetString(STR_JUST_INT, i->produced[line].rate * 8), STR_CONFIG_GAME_PRODUCTION, 10, this, CS_ALPHANUMERAL, {});
 							break;
 
 						default: NOT_REACHED();
@@ -1184,9 +1184,9 @@ public:
 			case WID_IV_GOTO: {
 				Industry *i = Industry::Get(this->window_number);
 				if (citymania::_fn_mod) {
-					ShowExtraViewportWindow(i->location.GetCenterTile());
+					ShowExtraViewportWindow(i->location.GetCentreTile());
 				} else {
-					ScrollMainWindowToTile(i->location.GetCenterTile());
+					ScrollMainWindowToTile(i->location.GetCentreTile());
 				}
 				break;
 			}
@@ -1205,7 +1205,7 @@ public:
 
 	void OnTimeout() override
 	{
-		this->clicked_line = IL_NONE;
+		this->clicked_line = CCL_NONE;
 		this->clicked_button = 0;
 		this->SetDirty();
 	}
@@ -1216,14 +1216,14 @@ public:
 			NWidgetViewport *nvp = this->GetWidget<NWidgetViewport>(WID_IV_VIEWPORT);
 			nvp->UpdateViewportCoordinates(this);
 
-			ScrollWindowToTile(Industry::Get(this->window_number)->location.GetCenterTile(), this, true); // Re-center viewport.
+			ScrollWindowToTile(Industry::Get(this->window_number)->location.GetCentreTile(), this, true); // Re-center viewport.
 		}
 	}
 
 	void OnMouseWheel(int wheel, WidgetID widget) override
 	{
 		if (widget != WID_IV_VIEWPORT) return;
-		if (_settings_client.gui.scrollwheel_scrolling != SWS_OFF) {
+		if (_settings_client.gui.scrollwheel_scrolling != ScrollWheelScrolling::Off) {
 			DoZoomInOutWindow(wheel < 0 ? ZOOM_IN : ZOOM_OUT, this);
 		}
 	}
@@ -1236,14 +1236,14 @@ public:
 		auto value = ParseInteger(*str, 10, true);
 		if (!value.has_value()) return;
 		switch (this->editbox_line) {
-			case IL_NONE: NOT_REACHED();
+			case CCL_NONE: NOT_REACHED();
 
-			case IL_MULTIPLIER:
+			case CCL_MULTIPLIER:
 				i->prod_level = ClampU(RoundDivSU(*value * PRODLEVEL_DEFAULT, 100), PRODLEVEL_MINIMUM, PRODLEVEL_MAXIMUM);
 				break;
 
 			default:
-				i->produced[this->editbox_line - IL_RATE1].rate = ClampU(RoundDivSU(*value, 8), 0, 255);
+				i->produced[this->editbox_line].rate = ClampU(RoundDivSU(*value, 8), 0, 255);
 				break;
 		}
 		UpdateIndustryProduction(i);
@@ -1261,20 +1261,20 @@ public:
 		const Industry *i = Industry::Get(this->window_number);
 		if (IsProductionAlterable(i)) {
 			const IndustrySpec *ind = GetIndustrySpec(i->type);
-			this->editable = ind->UsesOriginalEconomy() ? EA_MULTIPLIER : EA_RATE;
+			this->editable = ind->UsesOriginalEconomy() ? Editability::Multiplier : Editability::Rate;
 		} else {
-			this->editable = EA_NONE;
+			this->editable = Editability::None;
 		}
 	}
 
 	bool IsNewGRFInspectable() const override
 	{
-		return ::IsNewGRFInspectable(GSF_INDUSTRIES, this->window_number);
+		return ::IsNewGRFInspectable(GrfSpecFeature::Industries, this->window_number);
 	}
 
 	void ShowNewGRFInspectWindow() const override
 	{
-		::ShowNewGRFInspectWindow(GSF_INDUSTRIES, this->window_number);
+		::ShowNewGRFInspectWindow(GrfSpecFeature::Industries, this->window_number);
 	}
 };
 
@@ -1293,32 +1293,32 @@ static void UpdateIndustryProduction(Industry *i)
 /** Widget definition of the view industry gui */
 static constexpr std::initializer_list<NWidgetPart> _nested_industry_view_widgets = {
 	NWidget(NWID_HORIZONTAL),
-		NWidget(WWT_CLOSEBOX, COLOUR_CREAM),
-		NWidget(WWT_CAPTION, COLOUR_CREAM, WID_IV_CAPTION),
-		NWidget(WWT_PUSHIMGBTN, COLOUR_CREAM, WID_IV_GOTO), SetAspect(WidgetDimensions::ASPECT_LOCATION), SetSpriteTip(SPR_GOTO_LOCATION, STR_INDUSTRY_VIEW_LOCATION_TOOLTIP),
-		NWidget(WWT_DEBUGBOX, COLOUR_CREAM),
-		NWidget(WWT_SHADEBOX, COLOUR_CREAM),
-		NWidget(WWT_DEFSIZEBOX, COLOUR_CREAM),
-		NWidget(WWT_STICKYBOX, COLOUR_CREAM),
+		NWidget(WWT_CLOSEBOX, Colours::Cream),
+		NWidget(WWT_CAPTION, Colours::Cream, WID_IV_CAPTION),
+		NWidget(WWT_PUSHIMGBTN, Colours::Cream, WID_IV_GOTO), SetAspect(WidgetDimensions::ASPECT_LOCATION), SetSpriteTip(SPR_GOTO_LOCATION, STR_INDUSTRY_VIEW_LOCATION_TOOLTIP),
+		NWidget(WWT_DEBUGBOX, Colours::Cream),
+		NWidget(WWT_SHADEBOX, Colours::Cream),
+		NWidget(WWT_DEFSIZEBOX, Colours::Cream),
+		NWidget(WWT_STICKYBOX, Colours::Cream),
 	EndContainer(),
-	NWidget(WWT_PANEL, COLOUR_CREAM),
-		NWidget(WWT_INSET, COLOUR_CREAM), SetPadding(2, 2, 2, 2),
-			NWidget(NWID_VIEWPORT, INVALID_COLOUR, WID_IV_VIEWPORT), SetMinimalSize(254, 86), SetFill(1, 0), SetResize(1, 1),
+	NWidget(WWT_PANEL, Colours::Cream),
+		NWidget(WWT_INSET, Colours::Cream), SetPadding(2, 2, 2, 2),
+			NWidget(NWID_VIEWPORT, Colours::Invalid, WID_IV_VIEWPORT), SetMinimalSize(254, 86), SetFill(1, 0), SetResize(1, 1),
 		EndContainer(),
 	EndContainer(),
-	NWidget(WWT_PANEL, COLOUR_CREAM, WID_IV_INFO), SetMinimalSize(260, 0), SetMinimalTextLines(2, WidgetDimensions::unscaled.framerect.Vertical()), SetResize(1, 0),
+	NWidget(WWT_PANEL, Colours::Cream, WID_IV_INFO), SetMinimalSize(260, 0), SetMinimalTextLines(2, WidgetDimensions::unscaled.framerect.Vertical()), SetResize(1, 0),
 	EndContainer(),
 	NWidget(NWID_HORIZONTAL),
-		NWidget(WWT_PUSHTXTBTN, COLOUR_CREAM, WID_IV_DISPLAY), SetFill(1, 0), SetResize(1, 0), SetStringTip(STR_INDUSTRY_DISPLAY_CHAIN, STR_INDUSTRY_DISPLAY_CHAIN_TOOLTIP),
-		NWidget(WWT_PUSHTXTBTN, COLOUR_CREAM, WID_IV_GRAPH), SetFill(1, 0), SetResize(1, 0), SetStringTip(STR_INDUSTRY_VIEW_CARGO_GRAPH, STR_INDUSTRY_VIEW_CARGO_GRAPH_TOOLTIP),
-		NWidget(WWT_RESIZEBOX, COLOUR_CREAM),
+		NWidget(WWT_PUSHTXTBTN, Colours::Cream, WID_IV_DISPLAY), SetFill(1, 0), SetResize(1, 0), SetStringTip(STR_INDUSTRY_DISPLAY_CHAIN, STR_INDUSTRY_DISPLAY_CHAIN_TOOLTIP),
+		NWidget(WWT_PUSHTXTBTN, Colours::Cream, WID_IV_GRAPH), SetFill(1, 0), SetResize(1, 0), SetStringTip(STR_INDUSTRY_VIEW_CARGO_GRAPH, STR_INDUSTRY_VIEW_CARGO_GRAPH_TOOLTIP),
+		NWidget(WWT_RESIZEBOX, Colours::Cream),
 	EndContainer(),
 };
 
 /** Window definition of the view industry gui */
 static WindowDesc _industry_view_desc(
-	WDP_AUTO, "view_industry", 260, 120,
-	WC_INDUSTRY_VIEW, WC_NONE,
+	WindowPosition::Automatic, "view_industry", 260, 120,
+	WindowClass::IndustryView, WindowClass::None,
 	{},
 	_nested_industry_view_widgets
 );
@@ -1331,32 +1331,32 @@ void ShowIndustryViewWindow(IndustryID industry)
 /** Widget definition of the industry directory gui */
 static constexpr std::initializer_list<NWidgetPart> _nested_industry_directory_widgets = {
 	NWidget(NWID_HORIZONTAL),
-		NWidget(WWT_CLOSEBOX, COLOUR_BROWN),
-		NWidget(WWT_CAPTION, COLOUR_BROWN, WID_ID_CAPTION),
-		NWidget(WWT_SHADEBOX, COLOUR_BROWN),
-		NWidget(WWT_DEFSIZEBOX, COLOUR_BROWN),
-		NWidget(WWT_STICKYBOX, COLOUR_BROWN),
+		NWidget(WWT_CLOSEBOX, Colours::Brown),
+		NWidget(WWT_CAPTION, Colours::Brown, WID_ID_CAPTION),
+		NWidget(WWT_SHADEBOX, Colours::Brown),
+		NWidget(WWT_DEFSIZEBOX, Colours::Brown),
+		NWidget(WWT_STICKYBOX, Colours::Brown),
 	EndContainer(),
 	NWidget(NWID_HORIZONTAL),
 		NWidget(NWID_VERTICAL),
 			NWidget(NWID_HORIZONTAL),
-				NWidget(WWT_TEXTBTN, COLOUR_BROWN, WID_ID_DROPDOWN_ORDER), SetStringTip(STR_BUTTON_SORT_BY, STR_TOOLTIP_SORT_ORDER),
-				NWidget(WWT_DROPDOWN, COLOUR_BROWN, WID_ID_DROPDOWN_CRITERIA), SetToolTip(STR_TOOLTIP_SORT_CRITERIA),
-				NWidget(WWT_EDITBOX, COLOUR_BROWN, WID_ID_FILTER), SetFill(1, 0), SetResize(1, 0), SetStringTip(STR_LIST_FILTER_OSKTITLE, STR_LIST_FILTER_TOOLTIP),
+				NWidget(WWT_TEXTBTN, Colours::Brown, WID_ID_DROPDOWN_ORDER), SetStringTip(STR_BUTTON_SORT_BY, STR_TOOLTIP_SORT_ORDER),
+				NWidget(WWT_DROPDOWN, Colours::Brown, WID_ID_DROPDOWN_CRITERIA), SetToolTip(STR_TOOLTIP_SORT_CRITERIA),
+				NWidget(WWT_EDITBOX, Colours::Brown, WID_ID_FILTER), SetFill(1, 0), SetResize(1, 0), SetStringTip(STR_LIST_FILTER_OSKTITLE, STR_LIST_FILTER_TOOLTIP),
 			EndContainer(),
 			NWidget(NWID_HORIZONTAL),
-				NWidget(WWT_DROPDOWN, COLOUR_BROWN, WID_ID_FILTER_BY_ACC_CARGO), SetMinimalSize(225, 12), SetFill(0, 1), SetToolTip(STR_TOOLTIP_FILTER_CRITERIA),
-				NWidget(WWT_DROPDOWN, COLOUR_BROWN, WID_ID_FILTER_BY_PROD_CARGO), SetMinimalSize(225, 12), SetFill(0, 1), SetToolTip(STR_TOOLTIP_FILTER_CRITERIA),
-				NWidget(WWT_PANEL, COLOUR_BROWN), SetResize(1, 0), EndContainer(),
+				NWidget(WWT_DROPDOWN, Colours::Brown, WID_ID_FILTER_BY_ACC_CARGO), SetMinimalSize(225, 12), SetFill(0, 1), SetToolTip(STR_TOOLTIP_FILTER_CRITERIA),
+				NWidget(WWT_DROPDOWN, Colours::Brown, WID_ID_FILTER_BY_PROD_CARGO), SetMinimalSize(225, 12), SetFill(0, 1), SetToolTip(STR_TOOLTIP_FILTER_CRITERIA),
+				NWidget(WWT_PANEL, Colours::Brown), SetResize(1, 0), EndContainer(),
 			EndContainer(),
-			NWidget(WWT_PANEL, COLOUR_BROWN, WID_ID_INDUSTRY_LIST), SetToolTip(STR_INDUSTRY_DIRECTORY_LIST_TOOLTIP), SetResize(1, 1), SetScrollbar(WID_ID_VSCROLLBAR),
+			NWidget(WWT_PANEL, Colours::Brown, WID_ID_INDUSTRY_LIST), SetToolTip(STR_INDUSTRY_DIRECTORY_LIST_TOOLTIP), SetResize(1, 1), SetScrollbar(WID_ID_VSCROLLBAR),
 			EndContainer(),
 		EndContainer(),
-		NWidget(NWID_VSCROLLBAR, COLOUR_BROWN, WID_ID_VSCROLLBAR),
+		NWidget(NWID_VSCROLLBAR, Colours::Brown, WID_ID_VSCROLLBAR),
 	EndContainer(),
 	NWidget(NWID_HORIZONTAL),
-		NWidget(NWID_HSCROLLBAR, COLOUR_BROWN, WID_ID_HSCROLLBAR),
-		NWidget(WWT_RESIZEBOX, COLOUR_BROWN),
+		NWidget(NWID_HSCROLLBAR, Colours::Brown, WID_ID_HSCROLLBAR),
+		NWidget(WWT_RESIZEBOX, Colours::Brown),
 	EndContainer(),
 };
 
@@ -1419,14 +1419,14 @@ protected:
 	/* Runtime saved values */
 	static Listing last_sorting;
 
-	/* Constants for sorting industries */
+	/** Strings describing how industries are sorted. */
 	static inline const StringID sorter_names[] = {
 		STR_SORT_BY_NAME,
 		STR_SORT_BY_TYPE,
 		STR_SORT_BY_PRODUCTION,
 		STR_SORT_BY_TRANSPORTED,
 	};
-	static const std::initializer_list<GUIIndustryList::SortFunction * const> sorter_funcs;
+	static const std::initializer_list<GUIIndustryList::SortFunction * const> sorter_funcs; ///< Functions to sort industries.
 
 	GUIIndustryList industries{IndustryDirectoryWindow::produced_cargo_filter};
 	Scrollbar *vscroll{};
@@ -1440,10 +1440,11 @@ protected:
 	StringFilter string_filter{}; ///< Filter for industries
 	QueryString industry_editbox; ///< Filter editbox
 
+	/** Ways to sort industries. */
 	enum class SorterType : uint8_t {
-		ByName,        ///< Sorter type to sort by name
-		ByType,        ///< Sorter type to sort by type
-		ByProduction,  ///< Sorter type to sort by production amount
+		ByName, ///< Sorter type to sort by name
+		ByType, ///< Sorter type to sort by type
+		ByProduction, ///< Sorter type to sort by production amount
 		ByTransported, ///< Sorter type to sort by transported percentage
 	};
 
@@ -1466,7 +1467,7 @@ protected:
 
 	/**
 	 * Set accepted cargo filter for the industry list.
-	 * @param index The cargo to be set
+	 * @param cargo_type The cargo to be set
 	 */
 	void SetAcceptedCargoFilter(CargoType cargo_type)
 	{
@@ -1595,15 +1596,15 @@ protected:
 		return percentage / produced_cargo_count;
 	}
 
-	/** Sort industries by name */
-	static bool IndustryNameSorter(const Industry * const &a, const Industry * const &b, const CargoType &)
+	/** Sort industries by name. @copydoc GUIList::SorterWithFilter */
+	static bool IndustryNameSorter(const Industry * const &a, const Industry * const &b, [[maybe_unused]] const CargoType &filter)
 	{
 		int r = StrNaturalCompare(a->GetCachedName(), b->GetCachedName()); // Sort by name (natural sorting).
 		if (r == 0) return a->index < b->index;
 		return r < 0;
 	}
 
-	/** Sort industries by type and name */
+	/** Sort industries by type and name. @copydoc GUIList::SorterWithFilter */
 	static bool IndustryTypeSorter(const Industry * const &a, const Industry * const &b, const CargoType &filter)
 	{
 		int it_a = 0;
@@ -1614,7 +1615,7 @@ protected:
 		return (r == 0) ? IndustryNameSorter(a, b, filter) : r < 0;
 	}
 
-	/** Sort industries by production and name */
+	/** Sort industries by production and name. @copydoc GUIList::SorterWithFilter */
 	static bool IndustryProductionSorter(const Industry * const &a, const Industry * const &b, const CargoType &filter)
 	{
 		if (filter == CargoFilterCriteria::CF_NONE) return IndustryTypeSorter(a, b, filter);
@@ -1636,7 +1637,7 @@ protected:
 		return (r == 0) ? IndustryTypeSorter(a, b, filter) : r < 0;
 	}
 
-	/** Sort industries by transported cargo and name */
+	/** Sort industries by transported cargo and name. @copydoc GUIList::SorterWithFilter */
 	static bool IndustryTransportedCargoSorter(const Industry * const &a, const Industry * const &b, const CargoType &filter)
 	{
 		int r = GetCargoTransportedSortValue(a) - GetCargoTransportedSortValue(b);
@@ -1677,7 +1678,7 @@ protected:
 		for (auto itp = std::begin(i->produced); itp != std::end(i->produced); ++itp) {
 			if (!IsValidCargoType(itp->cargo)) continue;
 			CargoSuffix cargo_suffix;
-			GetCargoSuffix(CARGOSUFFIX_OUT, CST_DIR, i, i->type, indsp, itp->cargo, itp - std::begin(i->produced), cargo_suffix);
+			GetCargoSuffix(CargoSuffixDirection::Out, CargoSuffixType::Directory, i, i->type, indsp, itp->cargo, itp - std::begin(i->produced), cargo_suffix);
 			cargos.emplace_back(itp->cargo, itp->history[LAST_MONTH].production, ToPercent8(itp->history[LAST_MONTH].PctTransported()), std::move(cargo_suffix.text));
 		}
 
@@ -1752,7 +1753,8 @@ public:
 		this->industry_editbox.cancel_button = QueryString::ACTION_CLEAR;
 	}
 
-	~IndustryDirectoryWindow()
+	/** Save the last sorting state. */
+	~IndustryDirectoryWindow() override
 	{
 		this->last_sorting = this->industries.GetListing();
 	}
@@ -1787,7 +1789,7 @@ public:
 	{
 		switch (widget) {
 			case WID_ID_DROPDOWN_ORDER:
-				this->DrawSortButtonState(widget, this->industries.IsDescSortOrder() ? SBS_DOWN : SBS_UP);
+				this->DrawSortButton(widget, this->industries.IsDescSortOrder());
 				break;
 
 			case WID_ID_INDUSTRY_LIST: {
@@ -1811,11 +1813,11 @@ public:
 				const CargoType acf_cargo_type = this->accepted_cargo_filter_criteria;
 				auto [first, last] = this->vscroll->GetVisibleRangeIterators(this->industries);
 				for (auto it = first; it != last; ++it) {
-					TextColour tc = TC_FROMSTRING;
+					ExtendedTextColour tc{TextColour::FromString};
 					if (acf_cargo_type != CargoFilterCriteria::CF_ANY && acf_cargo_type != CargoFilterCriteria::CF_NONE) {
 						Industry *ind = const_cast<Industry *>(*it);
 						if (IndustryTemporarilyRefusesCargo(ind, acf_cargo_type)) {
-							tc = TC_GREY | TC_FORCED;
+							tc = ExtendedTextColour{TextColour::Grey, ExtendedTextColourFlag::Forced};
 						}
 					}
 					DrawString(ir, this->GetIndustryString(*it), tc);
@@ -1888,13 +1890,17 @@ public:
 				ShowDropDownMenu(this, IndustryDirectoryWindow::sorter_names, this->industries.SortType(), WID_ID_DROPDOWN_CRITERIA, 0, 0);
 				break;
 
-			case WID_ID_FILTER_BY_ACC_CARGO: // Cargo filter dropdown
-				ShowDropDownList(this, this->BuildCargoDropDownList(), this->accepted_cargo_filter_criteria, widget);
+			case WID_ID_FILTER_BY_ACC_CARGO: { // Cargo filter dropdown
+				static std::string acc_cargo_filter;
+				ShowDropDownList(this, this->BuildCargoDropDownList(), this->accepted_cargo_filter_criteria, widget, 0, DropDownOption::Filterable, &acc_cargo_filter);
 				break;
+			}
 
-			case WID_ID_FILTER_BY_PROD_CARGO: // Cargo filter dropdown
-				ShowDropDownList(this, this->BuildCargoDropDownList(), this->produced_cargo_filter_criteria, widget);
+			case WID_ID_FILTER_BY_PROD_CARGO: { // Cargo filter dropdown
+				static std::string prod_cargo_filter;
+				ShowDropDownList(this, this->BuildCargoDropDownList(), this->produced_cargo_filter_criteria, widget, 0, DropDownOption::Filterable, &prod_cargo_filter);
 				break;
+			}
 
 			case WID_ID_INDUSTRY_LIST: {
 				auto it = this->vscroll->GetScrolledItemFromWidget(this->industries, pt.y, this, WID_ID_INDUSTRY_LIST, WidgetDimensions::scaled.framerect.top);
@@ -1922,13 +1928,13 @@ public:
 			}
 
 			case WID_ID_FILTER_BY_ACC_CARGO: {
-				this->SetAcceptedCargoFilter(index);
+				this->SetAcceptedCargoFilter(static_cast<CargoType>(index));
 				this->BuildSortIndustriesList();
 				break;
 			}
 
 			case WID_ID_FILTER_BY_PROD_CARGO: {
-				this->SetProducedCargoFilter(index);
+				this->SetProducedCargoFilter(static_cast<CargoType>(index));
 				this->BuildSortIndustriesList();
 				break;
 			}
@@ -2005,8 +2011,8 @@ CargoType IndustryDirectoryWindow::produced_cargo_filter = CargoFilterCriteria::
 
 /** Window definition of the industry directory gui */
 static WindowDesc _industry_directory_desc(
-	WDP_AUTO, "list_industries", 428, 190,
-	WC_INDUSTRY_DIRECTORY, WC_NONE,
+	WindowPosition::Automatic, "list_industries", 428, 190,
+	WindowClass::IndustryDirectory, WindowClass::None,
 	{},
 	_nested_industry_directory_widgets,
 	&IndustryDirectoryWindow::hotkeys
@@ -2020,616 +2026,771 @@ void ShowIndustryDirectory()
 /** Widgets of the industry cargoes window. */
 static constexpr std::initializer_list<NWidgetPart> _nested_industry_cargoes_widgets = {
 	NWidget(NWID_HORIZONTAL),
-		NWidget(WWT_CLOSEBOX, COLOUR_BROWN),
-		NWidget(WWT_CAPTION, COLOUR_BROWN, WID_IC_CAPTION),
-		NWidget(WWT_SHADEBOX, COLOUR_BROWN),
-		NWidget(WWT_DEFSIZEBOX, COLOUR_BROWN),
-		NWidget(WWT_STICKYBOX, COLOUR_BROWN),
+		NWidget(WWT_CLOSEBOX, Colours::Brown),
+		NWidget(WWT_PUSHARROWBTN, Colours::Brown, WID_IC_NAVBACK), SetFill(0, 1), SetMinimalSize(15, 1), SetArrowWidgetTypeTip(ArrowWidgetType::Decrease, STR_TEXTFILE_NAVBACK_TOOLTIP),
+		NWidget(WWT_PUSHARROWBTN, Colours::Brown, WID_IC_NAVFORWARD), SetFill(0, 1), SetMinimalSize(15, 1), SetArrowWidgetTypeTip(ArrowWidgetType::Increase, STR_TEXTFILE_NAVFORWARD_TOOLTIP),
+		NWidget(WWT_CAPTION, Colours::Brown, WID_IC_CAPTION),
+		NWidget(WWT_IMGBTN, Colours::Brown, WID_IC_TOGGLE_SIZE), SetSpriteTip(SPR_LARGE_SMALL_WINDOW, STR_TOOLTIP_TOGGLE_LARGE_SMALL_WINDOW), SetAspect(WidgetDimensions::ASPECT_TOGGLE_SIZE),
+		NWidget(WWT_SHADEBOX, Colours::Brown),
+		NWidget(WWT_DEFSIZEBOX, Colours::Brown),
+		NWidget(WWT_STICKYBOX, Colours::Brown),
 	EndContainer(),
 	NWidget(NWID_HORIZONTAL),
-		NWidget(WWT_PANEL, COLOUR_BROWN, WID_IC_PANEL), SetResize(1, 10), SetScrollbar(WID_IC_SCROLLBAR), EndContainer(),
-		NWidget(NWID_VSCROLLBAR, COLOUR_BROWN, WID_IC_SCROLLBAR),
+		NWidget(WWT_PANEL, Colours::Brown, WID_IC_PANEL), SetResize(1, 10), SetScrollbar(WID_IC_SCROLLBAR), EndContainer(),
+		NWidget(NWID_VSCROLLBAR, Colours::Brown, WID_IC_SCROLLBAR),
 	EndContainer(),
 	NWidget(NWID_HORIZONTAL),
-		NWidget(WWT_TEXTBTN, COLOUR_BROWN, WID_IC_NOTIFY),
+		NWidget(WWT_TEXTBTN, Colours::Brown, WID_IC_NOTIFY),
 			SetStringTip(STR_INDUSTRY_CARGOES_NOTIFY_SMALLMAP, STR_INDUSTRY_CARGOES_NOTIFY_SMALLMAP_TOOLTIP),
-		NWidget(WWT_PANEL, COLOUR_BROWN), SetFill(1, 0), SetResize(0, 0), EndContainer(),
-		NWidget(WWT_DROPDOWN, COLOUR_BROWN, WID_IC_IND_DROPDOWN), SetFill(0, 0), SetResize(0, 0),
+		NWidget(WWT_PANEL, Colours::Brown), SetFill(1, 0), SetResize(0, 0), EndContainer(),
+		NWidget(WWT_DROPDOWN, Colours::Brown, WID_IC_IND_DROPDOWN), SetFill(0, 0), SetResize(0, 0),
 				SetStringTip(STR_INDUSTRY_CARGOES_SELECT_INDUSTRY, STR_INDUSTRY_CARGOES_SELECT_INDUSTRY_TOOLTIP),
-		NWidget(WWT_DROPDOWN, COLOUR_BROWN, WID_IC_CARGO_DROPDOWN), SetFill(0, 0), SetResize(0, 0),
+		NWidget(WWT_DROPDOWN, Colours::Brown, WID_IC_CARGO_DROPDOWN), SetFill(0, 0), SetResize(0, 0),
 				SetStringTip(STR_INDUSTRY_CARGOES_SELECT_CARGO, STR_INDUSTRY_CARGOES_SELECT_CARGO_TOOLTIP),
-		NWidget(WWT_RESIZEBOX, COLOUR_BROWN),
+		NWidget(WWT_RESIZEBOX, Colours::Brown),
 	EndContainer(),
 };
 
 /** Window description for the industry cargoes window. */
 static WindowDesc _industry_cargoes_desc(
-	WDP_AUTO, "industry_cargoes", 300, 210,
-	WC_INDUSTRY_CARGOES, WC_NONE,
+	WindowPosition::Automatic, "industry_cargoes", 300, 210,
+	WindowClass::IndustryCargoes, WindowClass::None,
 	{},
 	_nested_industry_cargoes_widgets
 );
 
-/** Available types of field. */
-enum CargoesFieldType : uint8_t {
-	CFT_EMPTY,       ///< Empty field.
-	CFT_SMALL_EMPTY, ///< Empty small field (for the header).
-	CFT_INDUSTRY,    ///< Display industry.
-	CFT_CARGO,       ///< Display cargo connections.
-	CFT_CARGO_LABEL, ///< Display cargo labels.
-	CFT_HEADER,      ///< Header text.
+/** Base cargo chain field. */
+class ChainField {
+public:
+	static constexpr uint MAX_CARGOES = 16; ///< Maximum number of cargoes carried in a field.
+
+	using CargoSlotMask = uint16_t; ///< Type representing a mask of cargo slots.
+	static_assert(std::numeric_limits<CargoSlotMask>::digits >= MAX_CARGOES);
+
+	static constexpr CargoSlotMask ALL_CARGO_SLOTS{std::numeric_limits<CargoSlotMask>::max()}; ///< Value representing all cargo slots.
+
+	static_assert(MAX_CARGOES >= std::tuple_size_v<decltype(IndustrySpec::produced_cargo)>);
+	static_assert(MAX_CARGOES >= std::tuple_size_v<decltype(IndustrySpec::accepts_cargo)>);
+
+	static constexpr PixelColour CARGO_LINE_COLOUR = PC_BLACK; ///< Line colour around the cargo.
+
+	static inline FontSize fontsize = FontSize::Normal; ///< Font size of industry chain strings.
+
+	static inline CargoTypes town_accepts; ///< Mask of cargo types accepted by towns.
+	static inline CargoTypes town_produces; ///< Mask of cargo types produced by towns.
+
+	static inline int vert_inter_industry_space; ///< Amount of space between two industries in a column.
+	static inline int blob_distance; ///< Distance of the industry legend colour from the edge of the industry box.
+
+	static inline Dimension legend; ///< Dimension of the legend blob.
+	static inline Dimension cargo_border; ///< Dimensions of border between cargo lines and industry boxes.
+	static inline Dimension cargo_line; ///< Dimensions of cargo lines.
+	static inline Dimension cargo_space; ///< Dimensions of space between cargo lines.
+	static inline Dimension cargo_stub; ///< Dimensions of cargo stub (unconnected cargo line.)
+
+	static inline int small_height; ///< Height of the header row.
+	static inline int normal_height; ///< Height of the non-header rows.
+	static inline int connection_field_width; ///< Width of a cargo connection field.
+	static inline int industry_width; ///< Width of an industry field.
+	static inline uint max_cargoes; ///< Largest number of cargoes actually on any industry.
+
+	/**
+	 * Get the height of all cargo connections in a row.
+	 * @return The height of all cargo connections.
+	 */
+	static uint GetConnectionHeight()
+	{
+		return ChainField::max_cargoes * (ChainField::cargo_line.height + ChainField::cargo_space.height) - ChainField::cargo_space.height;
+	}
+
+	virtual ~ChainField() = default;
+
+	/**
+	 * Get this field as a specific type implemention.
+	 * @tparam T The type of chain field.
+	 * @return The field if is of the requested type.
+	 */
+	template <typename T> T *Get() { return dynamic_cast<T *>(this); }
+
+	/**
+	 * Get this field as a specific type implemention.
+	 * @tparam T The type of chain field.
+	 * @return The field if is of the requested type.
+	 */
+	template <typename T> const T *Get() const { return dynamic_cast<const T *>(this); }
+
+	/**
+	 * Get the width of this field.
+	 * @return The width.
+	 */
+	virtual int Width() const { return ChainField::industry_width; }
+
+	/**
+	 * Get the height of this field.
+	 * @return The height.
+	 */
+	virtual int Height() const { return ChainField::normal_height; }
+
+	/**
+	 * Draw the field.
+	 * @param r Rect to draw within.
+	 */
+	virtual void Draw([[maybe_unused]] Rect r) const = 0;
+
+	/** Result type of testing clicked position. */
+	using ClickedAtResult = std::variant<std::monostate, HouseID, IndustryType, CargoType>;
+
+	/**
+	 * Decide which industry/house or cargo was clicked at.
+	 * @param r Rect of this cargo field.
+	 * @param pt Click position in the cargo field.
+	 * @return Industry/house or cargo clicked at.
+	 */
+	virtual ClickedAtResult ClickedAt([[maybe_unused]] Rect r, [[maybe_unused]] Point pt) const { return {}; }
 };
 
-static const uint MAX_CARGOES = 16; ///< Maximum number of cargoes carried in a #CFT_CARGO field in #CargoesField.
-
-/** Data about a single field in the #IndustryCargoesWindow panel. */
-struct CargoesField {
-	static int vert_inter_industry_space;
-	static int blob_distance;
-
-	static Dimension legend;
-	static Dimension cargo_border;
-	static Dimension cargo_line;
-	static Dimension cargo_space;
-	static Dimension cargo_stub;
-
-	static const PixelColour INDUSTRY_LINE_COLOUR;
-	static const PixelColour CARGO_LINE_COLOUR;
-
-	static int small_height, normal_height;
-	static int cargo_field_width;
-	static int industry_width;
-	static uint max_cargoes;
-
-	using Cargoes = uint16_t;
-	static_assert(std::numeric_limits<Cargoes>::digits >= MAX_CARGOES);
-
-	CargoesFieldType type{}; ///< Type of field.
-	union {
-		struct {
-			IndustryType ind_type; ///< Industry type (#NUM_INDUSTRYTYPES means 'houses').
-			std::array<CargoType, MAX_CARGOES> other_produced; ///< Cargoes produced but not used in this figure.
-			std::array<CargoType, MAX_CARGOES> other_accepted; ///< Cargoes accepted but not used in this figure.
-		} industry; ///< Industry data (for #CFT_INDUSTRY).
-		struct {
-			std::array<CargoType, MAX_CARGOES> vertical_cargoes; ///< Cargoes running from top to bottom (cargo type or #INVALID_CARGO).
-			Cargoes supp_cargoes; ///< Cargoes in \c vertical_cargoes entering from the left.
-			Cargoes cust_cargoes; ///< Cargoes in \c vertical_cargoes leaving to the right.
-			uint8_t num_cargoes; ///< Number of cargoes.
-			uint8_t top_end; ///< Stop at the top of the vertical cargoes.
-			uint8_t bottom_end; ///< Stop at the bottom of the vertical cargoes.
-		} cargo; ///< Cargo data (for #CFT_CARGO).
-		struct {
-			std::array<CargoType, MAX_CARGOES> cargoes; ///< Cargoes to display (or #INVALID_CARGO).
-			bool left_align; ///< Align all cargo texts to the left (else align to the right).
-		} cargo_label;   ///< Label data (for #CFT_CARGO_LABEL).
-		StringID header; ///< Header text (for #CFT_HEADER).
-	} u{}; // Data for each type.
+/** Field representing a header label. */
+class HeaderChainField : public ChainField {
+public:
+	StringID header; ///< Header string.
 
 	/**
-	 * Make one of the empty fields (#CFT_EMPTY or #CFT_SMALL_EMPTY).
-	 * @param type Type of empty field.
+	 * Construct a new Header chain field.
+	 * @param header The header string.
 	 */
-	void MakeEmpty(CargoesFieldType type)
+	HeaderChainField(StringID header) : header(header) {}
+
+	int Height() const override
 	{
-		this->type = type;
+		return ChainField::small_height;
+	}
+
+	void Draw(Rect r) const override
+	{
+		DrawStringMultiLine(r, this->header, TextColour::White, {AlignmentH::Centre, AlignmentV::Middle}, false, ChainField::fontsize);
+	}
+};
+
+/** Field representing cargo connections. */
+class ConnectionChainField : public ChainField {
+public:
+	std::array<CargoType, ChainField::MAX_CARGOES> vertical_cargoes; ///< Cargoes running from top to bottom (cargo type or #INVALID_CARGO).
+	CargoSlotMask supp_cargoes = 0; ///< Bitmask of cargoes in \c vertical_cargoes entering from the left.
+	CargoSlotMask cust_cargoes = 0; ///< Bitmask of cargoes in \c vertical_cargoes leaving to the right.
+	CargoSlotMask skip_cargoes = 0; ///< Stop at the top of the vertical cargoes.
+	CargoSlotMask top_end = 0; ///< Stop at the top of the vertical cargoes.
+	CargoSlotMask bottom_end = 0; ///< Stop at the bottom of the vertical cargoes.
+	uint8_t num_cargoes; ///< Number of cargoes.
+
+	/**
+	 * Construct a new cargo connection chain field.
+	 * @param cargo_types The cargo types.
+	 */
+	ConnectionChainField(CargoTypes cargo_types)
+	{
+		assert(cargo_types.Count() <= std::size(this->vertical_cargoes));
+
+		auto it = this->vertical_cargoes.begin();
+		for (CargoType cargo_type : cargo_types) *it++ = cargo_type;
+
+		this->num_cargoes = static_cast<uint8_t>(std::distance(std::begin(this->vertical_cargoes), it));
+
+		std::sort(std::begin(this->vertical_cargoes), it, CargoTypeComparator{});
+		std::fill(it, std::end(this->vertical_cargoes), INVALID_CARGO);
+	}
+
+	int Width() const override
+	{
+		return ChainField::connection_field_width;
+	}
+
+	void Draw(Rect r) const override
+	{
+		if (this->skip_cargoes == ALL_CARGO_SLOTS) return;
+
+		int col_step = ChainField::cargo_line.width + ChainField::cargo_space.width;
+		int row_step = ChainField::cargo_line.height + ChainField::cargo_space.height;
+		uint width = this->num_cargoes * col_step - ChainField::cargo_space.width;
+		Rect col_base = r.CentreToWidth(width).WithWidth(ChainField::cargo_line.width, false);
+		Rect row_base = r.CentreToHeight(ChainField::GetConnectionHeight()).WithHeight(ChainField::cargo_line.height, false);
+
+		CargoSlotMask hor_left, hor_right;
+		if (_current_text_dir == TD_RTL) {
+			hor_left = this->cust_cargoes;
+			hor_right = this->supp_cargoes;
+		} else {
+			hor_left = this->supp_cargoes;
+			hor_right = this->cust_cargoes;
+		}
+
+		/* Draw columns */
+		for (int i = 0; i < this->num_cargoes; ++i) {
+			if (!HasBit(this->skip_cargoes, i)) {
+				Rect col = col_base;
+				RectPadding col_padding = WidgetDimensions::scaled.bevel;
+				if (HasBit(this->top_end, i)) {
+					col.top = row_base.top;
+				} else {
+					col_padding.top = 0;
+					col.top -= ChainField::vert_inter_industry_space / 2;
+				}
+				if (HasBit(this->bottom_end, i)) {
+					col.bottom = row_base.bottom;
+				} else {
+					col_padding.bottom = 0;
+					col.bottom += ChainField::vert_inter_industry_space / 2;
+				}
+
+				GfxFillRect(col, CARGO_LINE_COLOUR);
+
+				if (HasBit(hor_left, i)) GfxFillRect(row_base.WithX(row_base.left, col_base.left), CARGO_LINE_COLOUR);
+				if (HasBit(hor_right, i)) GfxFillRect(row_base.WithX(col_base.right, row_base.right), CARGO_LINE_COLOUR);
+
+				PixelColour pc = CargoSpec::Get(this->vertical_cargoes[i])->legend_colour;
+				GfxFillRect(col.Shrink(col_padding), pc);
+
+				if (HasBit(hor_left, i)) GfxFillRect(row_base.WithX(row_base.left, col_base.left + WidgetDimensions::scaled.bevel.left - 1).Shrink(RectPadding::zero, WidgetDimensions::scaled.bevel), pc);
+				if (HasBit(hor_right, i)) GfxFillRect(row_base.WithX(col_base.right - WidgetDimensions::scaled.bevel.left + 1, row_base.right).Shrink(RectPadding::zero, WidgetDimensions::scaled.bevel), pc);
+			}
+
+			col_base = col_base.Translate(col_step, 0);
+			row_base = row_base.Translate(0, row_step);
+		}
+	}
+
+	ClickedAtResult ClickedAt(Rect r, Point pt) const override
+	{
+		if (this->skip_cargoes == ALL_CARGO_SLOTS) return {};
+
+		int col_step = ChainField::cargo_line.width + ChainField::cargo_space.width;
+		int row_step = ChainField::cargo_line.height + ChainField::cargo_space.height;
+		uint width = this->num_cargoes * col_step - ChainField::cargo_space.width;
+		Rect col_base = r.CentreToWidth(width).WithWidth(ChainField::cargo_line.width, false);
+		Rect row_base = r.CentreToHeight(ChainField::GetConnectionHeight()).WithHeight(ChainField::cargo_line.height, false);
+
+		CargoSlotMask hor_left, hor_right;
+		if (_current_text_dir == TD_RTL) {
+			hor_left = this->cust_cargoes;
+			hor_right = this->supp_cargoes;
+		} else {
+			hor_left = this->supp_cargoes;
+			hor_right = this->cust_cargoes;
+		}
+
+		col_base = col_base.Translate(this->num_cargoes * col_step, 0);
+		row_base = row_base.Translate(0, this->num_cargoes * row_step);
+
+		/* Work backwards as higher slots are drawn last. */
+		for (int i = static_cast<int>(this->num_cargoes) - 1; i >= 0; --i) {
+			col_base = col_base.Translate(-col_step, 0);
+			row_base = row_base.Translate(0, -row_step);
+
+			if (HasBit(this->skip_cargoes, i)) continue;
+
+			Rect col = col_base;
+			if (HasBit(this->top_end, i)) {
+				col.top = row_base.top;
+			} else {
+				col.top -= ChainField::vert_inter_industry_space / 2;
+			}
+			if (HasBit(this->bottom_end, i)) {
+				col.bottom = row_base.bottom;
+			} else {
+				col.bottom += ChainField::vert_inter_industry_space / 2;
+			}
+
+			CargoType cargo_type = this->vertical_cargoes[i];
+
+			if (col.Contains(pt)) return cargo_type;
+			if (HasBit(hor_left, i) && row_base.WithX(row_base.left, col_base.left).Contains(pt)) return cargo_type;
+			if (HasBit(hor_right, i) && row_base.WithX(col_base.right, row_base.right).Contains(pt)) return cargo_type;
+		}
+
+		return {};
 	}
 
 	/**
-	 * Make an industry type field.
-	 * @param ind_type Industry type (#NUM_INDUSTRYTYPES means 'houses').
-	 * @note #other_accepted and #other_produced should be filled later.
-	 */
-	void MakeIndustry(IndustryType ind_type)
-	{
-		this->type = CFT_INDUSTRY;
-		this->u.industry.ind_type = ind_type;
-		std::fill(std::begin(this->u.industry.other_accepted), std::end(this->u.industry.other_accepted), INVALID_CARGO);
-		std::fill(std::begin(this->u.industry.other_produced), std::end(this->u.industry.other_produced), INVALID_CARGO);
-	}
-
-	/**
-	 * Connect a cargo from an industry to the #CFT_CARGO column.
+	 * Connect a cargo to the cargo column.
 	 * @param cargo Cargo to connect.
 	 * @param producer Cargo is produced (if \c false, cargo is assumed to be accepted).
-	 * @return Horizontal connection index, or \c -1 if not accepted at all.
+	 * @return Horizontal connection index, or \c -1 if not connected at all.
 	 */
 	int ConnectCargo(CargoType cargo, bool producer)
 	{
-		assert(this->type == CFT_CARGO);
-		if (!IsValidCargoType(cargo)) return -1;
+		assert(IsValidCargoType(cargo));
 
 		/* Find the vertical cargo column carrying the cargo. */
-		int column = -1;
-		for (int i = 0; i < this->u.cargo.num_cargoes; i++) {
-			if (cargo == this->u.cargo.vertical_cargoes[i]) {
-				column = i;
-				break;
-			}
-		}
-		if (column < 0) return -1;
+		auto it = std::ranges::find(this->vertical_cargoes, cargo);
+		if (it == this->vertical_cargoes.end()) return -1;
+
+		int column = static_cast<int>(std::distance(this->vertical_cargoes.begin(), it));
 
 		if (producer) {
-			assert(!HasBit(this->u.cargo.supp_cargoes, column));
-			SetBit(this->u.cargo.supp_cargoes, column);
+			assert(!HasBit(this->supp_cargoes, column));
+			SetBit(this->supp_cargoes, column);
 		} else {
-			assert(!HasBit(this->u.cargo.cust_cargoes, column));
-			SetBit(this->u.cargo.cust_cargoes, column);
+			assert(!HasBit(this->cust_cargoes, column));
+			SetBit(this->cust_cargoes, column);
 		}
+
 		return column;
 	}
 
 	/**
-	 * Does this #CFT_CARGO field have a horizontal connection?
-	 * @return \c true if a horizontal connection exists, \c false otherwise.
+	 * Get the cargo connections.
+	 * @param accepting Include accepting connections.
+	 * @param supplying Include supplying connections.
+	 * @return The requested cargo connections.
 	 */
-	bool HasConnection()
+	CargoSlotMask GetConnections(bool accepting, bool supplying) const
 	{
-		assert(this->type == CFT_CARGO);
-
-		return this->u.cargo.supp_cargoes != 0 || this->u.cargo.cust_cargoes != 0;
-	}
-
-	/**
-	 * Make a piece of cargo column.
-	 * @param cargoes Span of #CargoType (may contain #INVALID_CARGO).
-	 * @note #supp_cargoes and #cust_cargoes should be filled in later.
-	 */
-	void MakeCargo(const std::span<const CargoType> cargoes)
-	{
-		this->type = CFT_CARGO;
-		assert(std::size(cargoes) <= std::size(this->u.cargo.vertical_cargoes));
-		auto insert = std::copy_if(std::begin(cargoes), std::end(cargoes), std::begin(this->u.cargo.vertical_cargoes), IsValidCargoType);
-		this->u.cargo.num_cargoes = static_cast<uint8_t>(std::distance(std::begin(this->u.cargo.vertical_cargoes), insert));
-		CargoTypeComparator comparator;
-		std::sort(std::begin(this->u.cargo.vertical_cargoes), insert, comparator);
-		std::fill(insert, std::end(this->u.cargo.vertical_cargoes), INVALID_CARGO);
-		this->u.cargo.top_end = false;
-		this->u.cargo.bottom_end = false;
-		this->u.cargo.supp_cargoes = 0;
-		this->u.cargo.cust_cargoes = 0;
-	}
-
-	/**
-	 * Make a field displaying cargo type names.
-	 * @param cargoes    Span of #CargoType (may contain #INVALID_CARGO).
-	 * @param left_align ALign texts to the left (else to the right).
-	 */
-	void MakeCargoLabel(const std::span<const CargoType> cargoes, bool left_align)
-	{
-		this->type = CFT_CARGO_LABEL;
-		assert(std::size(cargoes) <= std::size(this->u.cargo_label.cargoes));
-		auto insert = std::copy(std::begin(cargoes), std::end(cargoes), std::begin(this->u.cargo_label.cargoes));
-		std::fill(insert, std::end(this->u.cargo_label.cargoes), INVALID_CARGO);
-		this->u.cargo_label.left_align = left_align;
-	}
-
-	/**
-	 * Make a header above an industry column.
-	 * @param textid Text to display.
-	 */
-	void MakeHeader(StringID textid)
-	{
-		this->type = CFT_HEADER;
-		this->u.header = textid;
-	}
-
-	/**
-	 * For a #CFT_CARGO, compute the left position of the left-most vertical cargo connection.
-	 * @param xpos Left position of the field.
-	 * @return Left position of the left-most vertical cargo column.
-	 */
-	int GetCargoBase(int xpos) const
-	{
-		assert(this->type == CFT_CARGO);
-		int n = this->u.cargo.num_cargoes;
-
-		return xpos + cargo_field_width / 2 - (CargoesField::cargo_line.width * n + CargoesField::cargo_space.width * (n - 1)) / 2;
-	}
-
-	/**
-	 * Draw the field.
-	 * @param xpos Position of the left edge.
-	 * @param ypos Position of the top edge.
-	 */
-	void Draw(int xpos, int ypos) const
-	{
-		switch (this->type) {
-			case CFT_EMPTY:
-			case CFT_SMALL_EMPTY:
-				break;
-
-			case CFT_HEADER:
-				ypos += (small_height - GetCharacterHeight(FS_NORMAL)) / 2;
-				DrawString(xpos, xpos + industry_width, ypos, this->u.header, TC_WHITE, SA_HOR_CENTER);
-				break;
-
-			case CFT_INDUSTRY: {
-				int ypos1 = ypos + vert_inter_industry_space / 2;
-				int ypos2 = ypos + normal_height - 1 - vert_inter_industry_space / 2;
-				int xpos2 = xpos + industry_width - 1;
-				DrawRectOutline({xpos, ypos1, xpos2, ypos2}, INDUSTRY_LINE_COLOUR);
-				ypos += (normal_height - GetCharacterHeight(FS_NORMAL)) / 2;
-				if (this->u.industry.ind_type < NUM_INDUSTRYTYPES) {
-					const IndustrySpec *indsp = GetIndustrySpec(this->u.industry.ind_type);
-					DrawString(xpos, xpos2, ypos, indsp->name, TC_WHITE, SA_HOR_CENTER);
-
-					/* Draw the industry legend. */
-					int blob_left, blob_right;
-					if (_current_text_dir == TD_RTL) {
-						blob_right = xpos2 - blob_distance;
-						blob_left  = blob_right - CargoesField::legend.width;
-					} else {
-						blob_left  = xpos + blob_distance;
-						blob_right = blob_left + CargoesField::legend.width;
-					}
-					GfxFillRect(blob_left,     ypos2 - blob_distance - CargoesField::legend.height,     blob_right,     ypos2 - blob_distance,     PC_BLACK); // Border
-					GfxFillRect(blob_left + 1, ypos2 - blob_distance - CargoesField::legend.height + 1, blob_right - 1, ypos2 - blob_distance - 1, indsp->map_colour);
-				} else {
-					DrawString(xpos, xpos2, ypos, STR_INDUSTRY_CARGOES_HOUSES, TC_FROMSTRING, SA_HOR_CENTER);
-				}
-
-				/* Draw the other_produced/other_accepted cargoes. */
-				std::span<const CargoType> other_right, other_left;
-				if (_current_text_dir == TD_RTL) {
-					other_right = this->u.industry.other_accepted;
-					other_left  = this->u.industry.other_produced;
-				} else {
-					other_right = this->u.industry.other_produced;
-					other_left  = this->u.industry.other_accepted;
-				}
-				ypos1 += CargoesField::cargo_border.height + (GetCharacterHeight(FS_NORMAL) - CargoesField::cargo_line.height) / 2;
-				for (uint i = 0; i < CargoesField::max_cargoes; i++) {
-					if (IsValidCargoType(other_right[i])) {
-						const CargoSpec *csp = CargoSpec::Get(other_right[i]);
-						int xp = xpos + industry_width + CargoesField::cargo_stub.width;
-						DrawHorConnection(xpos + industry_width, xp - 1, ypos1, csp);
-						GfxDrawLine(xp, ypos1, xp, ypos1 + CargoesField::cargo_line.height - 1, CARGO_LINE_COLOUR);
-					}
-					if (IsValidCargoType(other_left[i])) {
-						const CargoSpec *csp = CargoSpec::Get(other_left[i]);
-						int xp = xpos - CargoesField::cargo_stub.width;
-						DrawHorConnection(xp + 1, xpos - 1, ypos1, csp);
-						GfxDrawLine(xp, ypos1, xp, ypos1 + CargoesField::cargo_line.height - 1, CARGO_LINE_COLOUR);
-					}
-					ypos1 += GetCharacterHeight(FS_NORMAL) + CargoesField::cargo_space.height;
-				}
-				break;
-			}
-
-			case CFT_CARGO: {
-				int cargo_base = this->GetCargoBase(xpos);
-				int top = ypos + (this->u.cargo.top_end ? vert_inter_industry_space / 2 + 1 : 0);
-				int bot = ypos - (this->u.cargo.bottom_end ? vert_inter_industry_space / 2 + 1 : 0) + normal_height - 1;
-				int colpos = cargo_base;
-				for (int i = 0; i < this->u.cargo.num_cargoes; i++) {
-					if (this->u.cargo.top_end) GfxDrawLine(colpos, top - 1, colpos + CargoesField::cargo_line.width - 1, top - 1, CARGO_LINE_COLOUR);
-					if (this->u.cargo.bottom_end) GfxDrawLine(colpos, bot + 1, colpos + CargoesField::cargo_line.width - 1, bot + 1, CARGO_LINE_COLOUR);
-					GfxDrawLine(colpos, top, colpos, bot, CARGO_LINE_COLOUR);
-					colpos++;
-					const CargoSpec *csp = CargoSpec::Get(this->u.cargo.vertical_cargoes[i]);
-					GfxFillRect(colpos, top, colpos + CargoesField::cargo_line.width - 2, bot, csp->legend_colour, FILLRECT_OPAQUE);
-					colpos += CargoesField::cargo_line.width - 2;
-					GfxDrawLine(colpos, top, colpos, bot, CARGO_LINE_COLOUR);
-					colpos += 1 + CargoesField::cargo_space.width;
-				}
-
-				Cargoes hor_left, hor_right;
-				if (_current_text_dir == TD_RTL) {
-					hor_left  = this->u.cargo.cust_cargoes;
-					hor_right = this->u.cargo.supp_cargoes;
-				} else {
-					hor_left  = this->u.cargo.supp_cargoes;
-					hor_right = this->u.cargo.cust_cargoes;
-				}
-				ypos += CargoesField::cargo_border.height + vert_inter_industry_space / 2 + (GetCharacterHeight(FS_NORMAL) - CargoesField::cargo_line.height) / 2;
-				for (uint i = 0; i < MAX_CARGOES; i++) {
-					if (HasBit(hor_left, i)) {
-						int col = i;
-						int dx = 0;
-						const CargoSpec *csp = CargoSpec::Get(this->u.cargo.vertical_cargoes[col]);
-						for (; col > 0; col--) {
-							int lf = cargo_base + col * CargoesField::cargo_line.width + (col - 1) * CargoesField::cargo_space.width;
-							DrawHorConnection(lf, lf + CargoesField::cargo_space.width - dx, ypos, csp);
-							dx = 1;
-						}
-						DrawHorConnection(xpos, cargo_base - dx, ypos, csp);
-					}
-					if (HasBit(hor_right, i)) {
-						int col = i;
-						int dx = 0;
-						const CargoSpec *csp = CargoSpec::Get(this->u.cargo.vertical_cargoes[col]);
-						for (; col < this->u.cargo.num_cargoes - 1; col++) {
-							int lf = cargo_base + (col + 1) * CargoesField::cargo_line.width + col * CargoesField::cargo_space.width;
-							DrawHorConnection(lf + dx - 1, lf + CargoesField::cargo_space.width - 1, ypos, csp);
-							dx = 1;
-						}
-						DrawHorConnection(cargo_base + col * CargoesField::cargo_space.width + (col + 1) * CargoesField::cargo_line.width - 1 + dx, xpos + CargoesField::cargo_field_width - 1, ypos, csp);
-					}
-					ypos += GetCharacterHeight(FS_NORMAL) + CargoesField::cargo_space.height;
-				}
-				break;
-			}
-
-			case CFT_CARGO_LABEL:
-				ypos += CargoesField::cargo_border.height + vert_inter_industry_space / 2;
-				for (uint i = 0; i < MAX_CARGOES; i++) {
-					if (IsValidCargoType(this->u.cargo_label.cargoes[i])) {
-						const CargoSpec *csp = CargoSpec::Get(this->u.cargo_label.cargoes[i]);
-						DrawString(xpos + WidgetDimensions::scaled.framerect.left, xpos + industry_width - 1 - WidgetDimensions::scaled.framerect.right, ypos, csp->name, TC_WHITE,
-								(this->u.cargo_label.left_align) ? SA_LEFT : SA_RIGHT);
-					}
-					ypos += GetCharacterHeight(FS_NORMAL) + CargoesField::cargo_space.height;
-				}
-				break;
-
-			default:
-				NOT_REACHED();
-		}
-	}
-
-	/**
-	 * Decide which cargo was clicked at in a #CFT_CARGO field.
-	 * @param left  Left industry neighbour if available (else \c nullptr should be supplied).
-	 * @param right Right industry neighbour if available (else \c nullptr should be supplied).
-	 * @param pt    Click position in the cargo field.
-	 * @return Cargo clicked at, or #INVALID_CARGO if none.
-	 */
-	CargoType CargoClickedAt(const CargoesField *left, const CargoesField *right, Point pt) const
-	{
-		assert(this->type == CFT_CARGO);
-
-		/* Vertical matching. */
-		int cpos = this->GetCargoBase(0);
-		uint col;
-		for (col = 0; col < this->u.cargo.num_cargoes; col++) {
-			if (pt.x < cpos) break;
-			if (pt.x < cpos + static_cast<int>(CargoesField::cargo_line.width)) return this->u.cargo.vertical_cargoes[col];
-			cpos += CargoesField::cargo_line.width + CargoesField::cargo_space.width;
-		}
-		/* col = 0 -> left of first col, 1 -> left of 2nd col, ... this->u.cargo.num_cargoes right of last-col. */
-
-		int vpos = (vert_inter_industry_space / 2) + CargoesField::cargo_border.height + (GetCharacterHeight(FS_NORMAL) - CargoesField::cargo_line.height) / 2;
-		uint row;
-		for (row = 0; row < MAX_CARGOES; row++) {
-			if (pt.y < vpos) return INVALID_CARGO;
-			if (pt.y < vpos + static_cast<int>(CargoesField::cargo_line.height)) break;
-			vpos += GetCharacterHeight(FS_NORMAL) + CargoesField::cargo_space.height;
-		}
-		if (row == MAX_CARGOES) return INVALID_CARGO;
-
-		/* row = 0 -> at first horizontal row, row = 1 -> second horizontal row, 2 = 3rd horizontal row. */
-		if (col == 0) {
-			if (HasBit(this->u.cargo.supp_cargoes, row)) return this->u.cargo.vertical_cargoes[row];
-			if (left != nullptr) {
-				if (left->type == CFT_INDUSTRY) return left->u.industry.other_produced[row];
-				if (left->type == CFT_CARGO_LABEL && !left->u.cargo_label.left_align) return left->u.cargo_label.cargoes[row];
-			}
-			return INVALID_CARGO;
-		}
-		if (col == this->u.cargo.num_cargoes) {
-			if (HasBit(this->u.cargo.cust_cargoes, row)) return this->u.cargo.vertical_cargoes[row];
-			if (right != nullptr) {
-				if (right->type == CFT_INDUSTRY) return right->u.industry.other_accepted[row];
-				if (right->type == CFT_CARGO_LABEL && right->u.cargo_label.left_align) return right->u.cargo_label.cargoes[row];
-			}
-			return INVALID_CARGO;
-		}
-		if (row >= col) {
-			/* Clicked somewhere in-between vertical cargo connection.
-			 * Since the horizontal connection is made in the same order as the vertical list, the above condition
-			 * ensures we are left-below the main diagonal, thus at the supplying side.
-			 */
-			if (HasBit(this->u.cargo.supp_cargoes, row)) return this->u.cargo.vertical_cargoes[row];
-			return INVALID_CARGO;
-		}
-		/* Clicked at a customer connection. */
-		if (HasBit(this->u.cargo.cust_cargoes, row)) return this->u.cargo.vertical_cargoes[row];
-		return INVALID_CARGO;
-	}
-
-	/**
-	 * Decide what cargo the user clicked in the cargo label field.
-	 * @param pt Click position in the cargo label field.
-	 * @return Cargo clicked at, or #INVALID_CARGO if none.
-	 */
-	CargoType CargoLabelClickedAt(Point pt) const
-	{
-		assert(this->type == CFT_CARGO_LABEL);
-
-		int vpos = vert_inter_industry_space / 2 + CargoesField::cargo_border.height;
-		uint row;
-		for (row = 0; row < MAX_CARGOES; row++) {
-			if (pt.y < vpos) return INVALID_CARGO;
-			if (pt.y < vpos + GetCharacterHeight(FS_NORMAL)) break;
-			vpos += GetCharacterHeight(FS_NORMAL) + CargoesField::cargo_space.height;
-		}
-		if (row == MAX_CARGOES) return INVALID_CARGO;
-		return this->u.cargo_label.cargoes[row];
-	}
-
-private:
-	/**
-	 * Draw a horizontal cargo connection.
-	 * @param left  Left-most coordinate to draw.
-	 * @param right Right-most coordinate to draw.
-	 * @param top   Top coordinate of the cargo connection.
-	 * @param csp   Cargo to draw.
-	 */
-	static void DrawHorConnection(int left, int right, int top, const CargoSpec *csp)
-	{
-		GfxDrawLine(left, top, right, top, CARGO_LINE_COLOUR);
-		GfxFillRect(left, top + 1, right, top + CargoesField::cargo_line.height - 2, csp->legend_colour, FILLRECT_OPAQUE);
-		GfxDrawLine(left, top + CargoesField::cargo_line.height - 1, right, top + CargoesField::cargo_line.height - 1, CARGO_LINE_COLOUR);
+		CargoSlotMask mask = 0;
+		if (accepting) mask |= this->supp_cargoes;
+		if (supplying) mask |= this->cust_cargoes;
+		return mask;
 	}
 };
 
-static_assert(MAX_CARGOES >= std::tuple_size_v<decltype(IndustrySpec::produced_cargo)>);
-static_assert(MAX_CARGOES >= std::tuple_size_v<decltype(IndustrySpec::accepts_cargo)>);
-
-Dimension CargoesField::legend;       ///< Dimension of the legend blob.
-Dimension CargoesField::cargo_border; ///< Dimensions of border between cargo lines and industry boxes.
-Dimension CargoesField::cargo_line;   ///< Dimensions of cargo lines.
-Dimension CargoesField::cargo_space;  ///< Dimensions of space between cargo lines.
-Dimension CargoesField::cargo_stub;   ///< Dimensions of cargo stub (unconnected cargo line.)
-
-int CargoesField::small_height;      ///< Height of the header row.
-int CargoesField::normal_height;     ///< Height of the non-header rows.
-int CargoesField::industry_width;    ///< Width of an industry field.
-int CargoesField::cargo_field_width; ///< Width of a cargo field.
-uint CargoesField::max_cargoes;      ///< Largest number of cargoes actually on any industry.
-int CargoesField::vert_inter_industry_space; ///< Amount of space between two industries in a column.
-
-int CargoesField::blob_distance; ///< Distance of the industry legend colour from the edge of the industry box.
-
-const PixelColour CargoesField::INDUSTRY_LINE_COLOUR = PC_YELLOW; ///< Line colour of the industry type box.
-const PixelColour CargoesField::CARGO_LINE_COLOUR    = PC_YELLOW; ///< Line colour around the cargo.
-
-/** A single row of #CargoesField. */
-struct CargoesRow {
-	CargoesField columns[5]; ///< One row of fields.
+/** Field representing something that accepts and produces cargo. */
+class AcceptsProducesChainField : public ChainField {
+public:
+	std::array<CargoType, ChainField::MAX_CARGOES> other_produced; ///< Cargoes produced but not used in this figure.
+	std::array<CargoType, ChainField::MAX_CARGOES> other_accepted; ///< Cargoes accepted but not used in this figure.
 
 	/**
-	 * Connect industry production cargoes to the cargo column after it.
-	 * @param column Column of the industry.
+	 * Construct a new Accepts/Produces chain field.
 	 */
-	void ConnectIndustryProduced(int column)
+	AcceptsProducesChainField()
 	{
-		CargoesField *ind_fld   = this->columns + column;
-		CargoesField *cargo_fld = this->columns + column + 1;
-		assert(ind_fld->type == CFT_INDUSTRY && cargo_fld->type == CFT_CARGO);
+		this->other_produced.fill(INVALID_CARGO);
+		this->other_accepted.fill(INVALID_CARGO);
+	}
 
-		std::fill(std::begin(ind_fld->u.industry.other_produced), std::end(ind_fld->u.industry.other_produced), INVALID_CARGO);
+	void Draw(Rect r) const override
+	{
+		bool rtl = _current_text_dir == TD_RTL;
 
-		if (ind_fld->u.industry.ind_type < NUM_INDUSTRYTYPES) {
-			CargoType others[MAX_CARGOES]; // Produced cargoes not carried in the cargo column.
-			int other_count = 0;
-
-			const IndustrySpec *indsp = GetIndustrySpec(ind_fld->u.industry.ind_type);
-			assert(CargoesField::max_cargoes <= std::size(indsp->produced_cargo));
-			for (uint i = 0; i < CargoesField::max_cargoes; i++) {
-				int col = cargo_fld->ConnectCargo(indsp->produced_cargo[i], true);
-				if (col < 0) others[other_count++] = indsp->produced_cargo[i];
-			}
-
-			/* Allocate other cargoes in the empty holes of the horizontal cargo connections. */
-			for (uint i = 0; i < CargoesField::max_cargoes && other_count > 0; i++) {
-				if (HasBit(cargo_fld->u.cargo.supp_cargoes, i)) ind_fld->u.industry.other_produced[i] = others[--other_count];
-			}
+		/* Draw the other_produced/other_accepted cargoes. */
+		std::span<const CargoType> other_right, other_left;
+		if (rtl) {
+			other_right = this->other_accepted;
+			other_left = this->other_produced;
 		} else {
-			/* Houses only display cargo that towns produce. */
-			for (uint i = 0; i < cargo_fld->u.cargo.num_cargoes; i++) {
-				CargoType cargo_type = cargo_fld->u.cargo.vertical_cargoes[i];
-				TownProductionEffect tpe = CargoSpec::Get(cargo_type)->town_production_effect;
-				if (tpe == TPE_PASSENGERS || tpe == TPE_MAIL) cargo_fld->ConnectCargo(cargo_type, true);
+			other_right = this->other_produced;
+			other_left = this->other_accepted;
+		}
+
+		/* Draw the unconnected cargo stubs. */
+		r = r.CentreToHeight(ChainField::GetConnectionHeight()).WithHeight(ChainField::cargo_line.height);
+		for (uint i = 0; i < ChainField::max_cargoes; ++i) {
+			if (IsValidCargoType(other_right[i])) {
+				Rect r_stub = r.WithX(r.right + 1, r.right + ChainField::cargo_stub.width);
+				GfxFillRect(r_stub, CARGO_LINE_COLOUR);
+				GfxFillRect(r_stub.Shrink({0, WidgetDimensions::scaled.bevel.top, WidgetDimensions::scaled.bevel.right, WidgetDimensions::scaled.bevel.bottom}), CargoSpec::Get(other_right[i])->legend_colour);
 			}
+
+			if (IsValidCargoType(other_left[i])) {
+				Rect r_stub = r.WithX(r.left - ChainField::cargo_stub.width, r.left - 1);
+				GfxFillRect(r_stub, CARGO_LINE_COLOUR);
+				GfxFillRect(r_stub.Shrink({WidgetDimensions::scaled.bevel.left, WidgetDimensions::scaled.bevel.top, 0, WidgetDimensions::scaled.bevel.bottom}), CargoSpec::Get(other_left[i])->legend_colour);
+			}
+
+			r = r.Translate(0, ChainField::cargo_line.height + ChainField::cargo_space.height);
+		}
+	}
+
+	ClickedAtResult ClickedAt(Rect r, Point pt) const override
+	{
+		/* Click is outside the rect, check the cargo stubs. */
+		bool rtl = _current_text_dir == TD_RTL;
+
+		std::span<const CargoType> other_right, other_left;
+		if (rtl) {
+			other_right = this->other_accepted;
+			other_left = this->other_produced;
+		} else {
+			other_right = this->other_produced;
+			other_left = this->other_accepted;
+		}
+
+		r = r.CentreToHeight(ChainField::GetConnectionHeight()).WithHeight(ChainField::cargo_line.height);
+		for (uint i = 0; i < ChainField::max_cargoes; ++i) {
+			if (IsValidCargoType(other_right[i])) {
+				Rect r_stub = r.WithX(r.right + 1, r.right + ChainField::cargo_stub.width);
+				if (r_stub.Contains(pt)) return other_right[i];
+			}
+
+			if (IsValidCargoType(other_left[i])) {
+				Rect r_stub = r.WithX(r.left - ChainField::cargo_stub.width, r.left - 1);
+				if (r_stub.Contains(pt)) return other_left[i];
+			}
+
+			r = r.Translate(0, ChainField::cargo_line.height + ChainField::cargo_space.height);
+		}
+
+		return {};
+	}
+
+	/**
+	 * Connected the cargo types produced by this field.
+	 * @return The produced cargo types.
+	 */
+	virtual CargoTypes GetProduced() = 0;
+
+	/**
+	 * Connected the cargo types accepted by this field.
+	 * @return The accepted cargo types.
+	 */
+	virtual CargoTypes GetAccepted() = 0;
+};
+
+/** Field representing an industry. */
+class IndustryChainField : public AcceptsProducesChainField {
+public:
+	IndustryType industry_type; ///< Industry type (#NUM_INDUSTRYTYPES means 'houses').
+	Colours colour; ///< Colour for this industry.
+
+	/**
+	 * Construct a new Industry chain field.
+	 * @param industry_type The industry type.
+	 */
+	IndustryChainField(IndustryType industry_type) : industry_type(industry_type)
+	{
+		const IndustrySpec *indsp = GetIndustrySpec(this->industry_type);
+		if (indsp->life_type.Test(IndustryLifeType::Extractive)) {
+			this->colour = Colours::LightBlue;
+		} else if (indsp->life_type.Test(IndustryLifeType::Processing)) {
+			this->colour = Colours::Brown;
+		} else if (indsp->life_type.Test(IndustryLifeType::Organic)) {
+			this->colour = Colours::DarkGreen;
+		} else {
+			/* Black hole industry */
+			this->colour = Colours::Mauve;
+		}
+	}
+
+	void Draw(Rect r) const override
+	{
+		const IndustrySpec *indsp = GetIndustrySpec(this->industry_type);
+		DrawFrameRect(r, this->colour, {});
+		DrawStringMultiLine(r.Shrink(WidgetDimensions::scaled.frametext), indsp->name, TextColour::White, {AlignmentH::Centre, AlignmentV::Middle}, false, ChainField::fontsize);
+
+		Rect blob = r.Shrink(blob_distance).CentreToWidth(ChainField::legend.width).WithHeight(ChainField::legend.height, true);
+		GfxFillRect(blob, PC_BLACK);
+		GfxFillRect(blob.Shrink(WidgetDimensions::scaled.bevel), indsp->map_colour);
+
+		this->AcceptsProducesChainField::Draw(r);
+	}
+
+	ClickedAtResult ClickedAt(Rect r, Point pt) const override
+	{
+		if (r.Contains(pt)) return this->industry_type;
+		return this->AcceptsProducesChainField::ClickedAt(r, pt);
+	}
+
+	CargoTypes GetProduced() override
+	{
+		const IndustrySpec *indsp = GetIndustrySpec(this->industry_type);
+		return CargoTypes(indsp->produced_cargo);
+	}
+
+	CargoTypes GetAccepted() override
+	{
+		const IndustrySpec *indsp = GetIndustrySpec(this->industry_type);
+		return CargoTypes(indsp->accepts_cargo);
+	}
+};
+
+/** Field representing a house. */
+class HouseChainField : public AcceptsProducesChainField {
+public:
+	void Draw(Rect r) const override
+	{
+		DrawFrameRect(r, Colours::Grey, {});
+		DrawStringMultiLine(r.Shrink(WidgetDimensions::scaled.frametext), STR_INDUSTRY_CARGOES_HOUSES, TextColour::White, {AlignmentH::Centre, AlignmentV::Middle}, false, ChainField::fontsize);
+
+		this->AcceptsProducesChainField::Draw(r);
+	}
+
+	ClickedAtResult ClickedAt(Rect r, Point pt) const override
+	{
+		if (r.Contains(pt)) return HouseID{};
+		return this->AcceptsProducesChainField::ClickedAt(r, pt);
+	}
+
+	CargoTypes GetProduced() override
+	{
+		return ChainField::town_produces;
+	}
+
+	CargoTypes GetAccepted() override
+	{
+		return ChainField::town_accepts;
+	}
+};
+
+/** Field representing cargo names. */
+class CargoChainField : public ChainField {
+public:
+	std::array<CargoType, ChainField::MAX_CARGOES> cargo_types; ///< Cargoes to display (or #INVALID_CARGO).
+	Alignment align; ///< The text alignment.
+
+	/**
+	 * Construct a new cargo label chain field.
+	 * @param cargo_types The cargo types of this label field.
+	 * @param align The text alignment.
+	 */
+	CargoChainField(std::span<const CargoType> cargo_types, Alignment align) : align(align)
+	{
+		assert(std::size(cargo_types) <= std::size(this->cargo_types));
+
+		auto r = std::ranges::copy(cargo_types, std::begin(this->cargo_types));
+		std::fill(r.out, std::end(this->cargo_types), INVALID_CARGO);
+	}
+
+	void Draw(Rect r) const override
+	{
+		r = r.CentreToHeight(ChainField::GetConnectionHeight() + GetCharacterHeight(ChainField::fontsize) - ChainField::cargo_line.height);
+
+		for (uint i = 0; i < ChainField::MAX_CARGOES; ++i) {
+			if (IsValidCargoType(this->cargo_types[i])) {
+				DrawString(r.Shrink(WidgetDimensions::scaled.framerect, RectPadding::zero), CargoSpec::Get(this->cargo_types[i])->name, TextColour::White, this->align, false, ChainField::fontsize);
+			}
+			r = r.Translate(0, ChainField::cargo_line.height + ChainField::cargo_space.height);
+		}
+	}
+
+	ClickedAtResult ClickedAt(Rect r, Point pt) const override
+	{
+		r = r.CentreToHeight(ChainField::GetConnectionHeight() + GetCharacterHeight(ChainField::fontsize) - ChainField::cargo_line.height);
+		r = r.WithHeight(GetCharacterHeight(ChainField::fontsize), false);
+
+		for (CargoType cargo_type : this->cargo_types) {
+			if (!IsValidCargoType(cargo_type)) break;
+			if (r.Contains(pt)) return cargo_type;
+			r = r.Translate(0, ChainField::cargo_line.height + ChainField::cargo_space.height);
+		}
+
+		return {};
+	}
+};
+
+/** A single row of #ChainField. */
+class ChainRow {
+public:
+	static const int MAX_COLUMNS = 5; ///< Maximum number of columns in a row.
+	std::array<std::unique_ptr<ChainField>, MAX_COLUMNS> columns{}; ///< One row of fields.
+
+	/**
+	 * Test if a given column index is valid.
+	 * @param column The column index.
+	 * @return \c true iff the column index is valid.
+	 */
+	static bool IsValidColumn(int column)
+	{
+		return column >= 0 && column < static_cast<int>(std::tuple_size_v<decltype(ChainRow::columns)>);
+	}
+
+	/**
+	 * Get the height of this row of fields.
+	 * @return The height of this row.
+	 */
+	int Height() const
+	{
+		int height = 0;
+		for (const std::unique_ptr<ChainField> &fld : this->columns) {
+			if (fld == nullptr) continue;
+			height = std::max(height, fld->Height());
+		}
+		return height;
+	}
+
+	/**
+	 * Draw this row of fields.
+	 * @param r Rect to draw within.
+	 */
+	void Draw(Rect r) const
+	{
+		bool rtl = _current_text_dir == TD_RTL;
+		for (int col = 0; col < MAX_COLUMNS; ++col) {
+			int width = (col & 1) ? ChainField::connection_field_width : ChainField::industry_width;
+			if (this->columns[col] != nullptr) this->columns[col]->Draw(r.WithWidth(width, rtl));
+			r = r.Indent(width, rtl);
 		}
 	}
 
 	/**
-	 * Construct a #CFT_CARGO_LABEL field.
-	 * @param column    Column to create the new field.
+	 * Get the ClickedAt result for a field in this row.
+	 * @param r The rect of the row.
+	 * @param pt The click position.
+	 * @return \c ChainField::ClickedAtResult
+	 */
+	ChainField::ClickedAtResult ClickedAt(Rect r, Point pt) const
+	{
+		bool rtl = _current_text_dir == TD_RTL;
+
+		for (int col = 0; col < MAX_COLUMNS; ++col) {
+			int width = (col & 1) ? ChainField::connection_field_width : ChainField::industry_width;
+			Rect r_col = r.WithWidth(width, rtl);
+
+			if (IsValidColumn(col) && this->columns[col] != nullptr) {
+				auto result = this->columns[col]->ClickedAt(r_col, pt);
+				if (!std::holds_alternative<std::monostate>(result)) return result;
+			}
+
+			r = r.Indent(width, rtl);
+		}
+
+		return {};
+	}
+
+	/**
+	 * Connect produced cargoes to the connection column after it.
+	 * @param column Column of the industry or house.
+	 */
+	void ConnectProducedCargo(int column)
+	{
+		assert(IsValidColumn(column));
+		AcceptsProducesChainField *ind_fld = this->columns[column]->Get<AcceptsProducesChainField>();
+		ConnectionChainField *conn_fld = IsValidColumn(column + 1) ? this->columns[column + 1]->Get<ConnectionChainField>() : nullptr;
+		assert(ind_fld != nullptr);
+
+		ind_fld->other_produced.fill(INVALID_CARGO);
+		CargoTypes others = ind_fld->GetProduced();
+
+		ChainField::CargoSlotMask used_slots{};
+		if (conn_fld != nullptr) {
+			for (CargoType cargo_type : others) {
+				if (conn_fld->ConnectCargo(cargo_type, true) >= 0) others.Reset(cargo_type);
+			}
+			used_slots = conn_fld->supp_cargoes;
+		}
+
+		/* Allocate other cargoes in the empty holes of the horizontal cargo connections. */
+		auto it = others.begin();
+		auto last = others.end();
+		for (uint i = 0; i != ChainField::max_cargoes && it != last; ++i) {
+			if (HasBit(used_slots, i)) continue;
+			ind_fld->other_produced[i] = *it;
+			++it;
+		}
+	}
+
+	/**
+	 * Construct a Cargo chain field.
+	 * @param column Column for the new field.
 	 * @param accepting Display accepted cargo (if \c false, display produced cargo).
 	 */
 	void MakeCargoLabel(int column, bool accepting)
 	{
-		CargoType cargoes[MAX_CARGOES];
-		std::fill(std::begin(cargoes), std::end(cargoes), INVALID_CARGO);
+		assert(IsValidColumn(column) && IsValidColumn(accepting ? column - 1 : column + 1));
+		assert(this->columns[column] == nullptr);
 
-		CargoesField *label_fld = this->columns + column;
-		CargoesField *cargo_fld = this->columns + (accepting ? column - 1 : column + 1);
+		std::array<CargoType, ChainField::ChainField::MAX_CARGOES> cargo_types;
+		cargo_types.fill(INVALID_CARGO);
 
-		assert(cargo_fld->type == CFT_CARGO && label_fld->type == CFT_EMPTY);
-		for (uint i = 0; i < cargo_fld->u.cargo.num_cargoes; i++) {
-			int col = cargo_fld->ConnectCargo(cargo_fld->u.cargo.vertical_cargoes[i], !accepting);
-			if (col >= 0) cargoes[col] = cargo_fld->u.cargo.vertical_cargoes[i];
+		ConnectionChainField *conn_fld = this->columns[accepting ? column - 1 : column + 1]->Get<ConnectionChainField>();
+		assert(conn_fld != nullptr);
+
+		for (uint i = 0; i < conn_fld->num_cargoes; ++i) {
+			int col = conn_fld->ConnectCargo(conn_fld->vertical_cargoes[i], !accepting);
+			if (col >= 0) cargo_types[col] = conn_fld->vertical_cargoes[i];
 		}
-		label_fld->MakeCargoLabel(cargoes, accepting);
+
+		this->columns[column] = std::make_unique<CargoChainField>(cargo_types, accepting ? AlignmentH::Start : AlignmentH::End);
 	}
 
-
 	/**
-	 * Connect industry accepted cargoes to the cargo column before it.
-	 * @param column Column of the industry.
+	 * Connect accepted cargoes to the connection column before it.
+	 * @param column Column of the industry or house.
 	 */
-	void ConnectIndustryAccepted(int column)
+	void ConnectAcceptedCargo(int column)
 	{
-		CargoesField *ind_fld   = this->columns + column;
-		CargoesField *cargo_fld = this->columns + column - 1;
-		assert(ind_fld->type == CFT_INDUSTRY && cargo_fld->type == CFT_CARGO);
+		assert(IsValidColumn(column));
+		AcceptsProducesChainField *ind_fld = this->columns[column]->Get<AcceptsProducesChainField>();
+		ConnectionChainField *conn_fld = IsValidColumn(column - 1) ? this->columns[column - 1]->Get<ConnectionChainField>() : nullptr;
+		assert(ind_fld != nullptr);
 
-		std::fill(std::begin(ind_fld->u.industry.other_accepted), std::end(ind_fld->u.industry.other_accepted), INVALID_CARGO);
+		ind_fld->other_accepted.fill(INVALID_CARGO);
+		CargoTypes others = ind_fld->GetAccepted();
 
-		if (ind_fld->u.industry.ind_type < NUM_INDUSTRYTYPES) {
-			CargoType others[MAX_CARGOES]; // Accepted cargoes not carried in the cargo column.
-			int other_count = 0;
-
-			const IndustrySpec *indsp = GetIndustrySpec(ind_fld->u.industry.ind_type);
-			assert(CargoesField::max_cargoes <= std::size(indsp->accepts_cargo));
-			for (uint i = 0; i < CargoesField::max_cargoes; i++) {
-				int col = cargo_fld->ConnectCargo(indsp->accepts_cargo[i], false);
-				if (col < 0) others[other_count++] = indsp->accepts_cargo[i];
+		ChainField::CargoSlotMask used_slots{};
+		if (conn_fld != nullptr) {
+			for (CargoType cargo_type : others) {
+				if (conn_fld->ConnectCargo(cargo_type, false) >= 0) others.Reset(cargo_type);
 			}
+			used_slots = conn_fld->cust_cargoes;
+		}
 
-			/* Allocate other cargoes in the empty holes of the horizontal cargo connections. */
-			for (uint i = 0; i < CargoesField::max_cargoes && other_count > 0; i++) {
-				if (!HasBit(cargo_fld->u.cargo.cust_cargoes, i)) ind_fld->u.industry.other_accepted[i] = others[--other_count];
-			}
-		} else {
-			/* Houses only display what is demanded. */
-			for (uint i = 0; i < cargo_fld->u.cargo.num_cargoes; i++) {
-				for (const auto &hs : HouseSpec::Specs()) {
-					if (!hs.enabled) continue;
-
-					for (uint j = 0; j < lengthof(hs.accepts_cargo); j++) {
-						if (hs.cargo_acceptance[j] > 0 && cargo_fld->u.cargo.vertical_cargoes[i] == hs.accepts_cargo[j]) {
-							cargo_fld->ConnectCargo(cargo_fld->u.cargo.vertical_cargoes[i], false);
-							goto next_cargo;
-						}
-					}
-				}
-next_cargo: ;
-			}
+		/* Allocate other cargoes in the empty holes of the horizontal cargo connections. */
+		auto it = others.begin();
+		auto last = others.end();
+		for (uint i = 0; i != ChainField::max_cargoes && it != last; ++i) {
+			if (HasBit(used_slots, i)) continue;
+			ind_fld->other_accepted[i] = *it;
+			++it;
 		}
 	}
 };
 
+/**
+ * Get the maximal size for cargo names.
+ * @param fs The font size.
+ * @return The maximal size.
+ */
+static Dimension GetMaximalSizeCargoString(FontSize fs = FontSize::Normal)
+{
+	auto op = [fs](const Dimension &d, const CargoSpec *cs) { return maxdim(d, GetStringBoundingBox(cs->name, fs)); };
+	return std::accumulate(_sorted_cargo_specs.begin(), _sorted_cargo_specs.end(), Dimension{}, op);
+}
+
+/**
+ * Get the maximal size for industry type names.
+ * @param fs The font size.
+ * @return The maximal size.
+ */
+static Dimension GetMaximalSizeIndustryString(FontSize fs = FontSize::Normal)
+{
+	auto op = [fs](const Dimension &d, IndustryType it) { return maxdim(d, GetStringBoundingBox(GetIndustrySpec(it)->name, fs)); };
+	return std::accumulate(_sorted_industry_types.begin(), _sorted_industry_types.end(), Dimension{}, op);
+}
 
 /**
  * Window displaying the cargo connections around an industry (or cargo).
  *
  * The main display is constructed from 'fields', rectangles that contain an industry, piece of the cargo connection, cargo labels, or headers.
  * For a nice display, the following should be kept in mind:
- * - A #CFT_HEADER is always at the top of an column of #CFT_INDUSTRY fields.
- * - A #CFT_CARGO_LABEL field is also always put in a column of #CFT_INDUSTRY fields.
- * - The top row contains #CFT_HEADER and #CFT_SMALL_EMPTY fields.
- * - Cargo connections have a column of their own (#CFT_CARGO fields).
- * - Cargo accepted or produced by an industry, but not carried in a cargo connection, is drawn in the space of a cargo column attached to the industry.
- *   The information however is part of the industry.
+ * - A \c HeaderChainField is always at the top of a column of \c AcceptsProducesChainField fields.
+ * - A \c CargoChainField field is also always put in a column of \c AcceptsProducesChainField fields.
+ * - The top row contains \c HeaderChainField and empty fields.
+ * - Cargo connections have a column of their own, made up of \c ConnectionChainField fields.
+ * - Cargo accepted or produced by an industry/house, but not carried in a cargo connection, is drawn in the space of a cargo column attached to the industry/house.
+ *   The information however is part of the industry/house.
  *
  * This results in the following invariants:
- * - Width of a #CFT_INDUSTRY column is large enough to hold all industry type labels, all cargo labels, and all header texts.
- * - Height of a #CFT_INDUSTRY is large enough to hold a header line, or a industry type line, \c N cargo labels
- *   (where \c N is the maximum number of cargoes connected between industries), \c N connections of cargo types, and space
+ * - Width of a \c AcceptsProducesChainField column is large enough to hold all industry type/house labels, all cargo labels, and all header texts.
+ * - Height of a \c AcceptsProducesChainField is large enough to hold an industry type/house label, \c ChainField::MAX_CARGOES cargo labels
+ *   (where \c ChainField::MAX_CARGOES is the maximum number of cargoes connected between industries), \c ChainField::MAX_CARGOES connections of cargo types, and space
  *   between two industry types (1/2 above it, and 1/2 underneath it).
- * - Width of a cargo field (#CFT_CARGO) is large enough to hold \c N vertical columns (one for each type of cargo).
+ * - Width of a \c ConnectionChainField is large enough to hold \c ChainField::MAX_CARGOES vertical columns (one for each type of cargo).
  *   Also, space is needed between an industry and the leftmost/rightmost column to draw the non-carried cargoes.
- * - Height of a #CFT_CARGO field is equally high as the height of the #CFT_INDUSTRY.
- * - A field at the top (#CFT_HEADER or #CFT_SMALL_EMPTY) match the width of the fields below them (#CFT_INDUSTRY respectively
- *   #CFT_CARGO), the height should be sufficient to display the header text.
+ * - Height of a \c ConnectionChainField field is equally high as the height of the \c AcceptsProducesChainField.
+ * - A \c HeaderChainField or empty field at the top match the width of the fields below them, the height should be sufficient to display the header text.
  *
  * When displaying the cargoes around an industry type, five columns are needed (supplying industries, accepted cargoes, the industry,
  * produced cargoes, customer industries). Displaying the industries around a cargo needs three columns (supplying industries, the cargo,
- * customer industries). The remaining two columns are set to #CFT_EMPTY with a width equal to the average of a cargo and an industry column.
+ * customer industries). The remaining two columns are empty and unused.
  */
 struct IndustryCargoesWindow : public Window {
-	typedef std::vector<CargoesRow> Fields;
+	std::vector<std::pair<ChainField::ClickedAtResult, int>> history; ///< Browsing history in this window.
+	size_t history_pos = 0; ///< Position in browsing history.
 
-	Fields fields{}; ///< Fields to display in the #WID_IC_PANEL.
-	uint ind_cargo = 0; ///< If less than #NUM_INDUSTRYTYPES, an industry type, else a cargo type + NUM_INDUSTRYTYPES.
+	std::vector<ChainRow> rows{}; ///< Fields to display in the #WID_IC_PANEL.
+	ChainField::ClickedAtResult ind_cargo; ///< The displayed house, industry or cargo type.
 	Dimension cargo_textsize{}; ///< Size to hold any cargo text, as well as STR_INDUSTRY_CARGOES_SELECT_CARGO.
 	Dimension ind_textsize{}; ///< Size to hold any industry type text, as well as STR_INDUSTRY_CARGOES_SELECT_INDUSTRY.
-	Scrollbar *vscroll = nullptr;
+	Scrollbar *vscroll = nullptr; ///< Vertical scrollbar of window.
+	static inline bool small = false; ///< Set if industry chain display should be smaller.
 
 	IndustryCargoesWindow(int id) : Window(_industry_cargoes_desc)
 	{
@@ -2638,83 +2799,188 @@ struct IndustryCargoesWindow : public Window {
 		this->vscroll = this->GetScrollbar(WID_IC_SCROLLBAR);
 		this->FinishInitNested(0);
 		this->OnInvalidateData(id);
+		this->UpdateNavigationButtons();
+	}
+
+	/**
+	 * Update state of navigation buttons.
+	 */
+	void UpdateNavigationButtons()
+	{
+		this->SetWidgetDisabledState(WID_IC_NAVBACK, this->history_pos == 0);
+		this->SetWidgetDisabledState(WID_IC_NAVFORWARD, this->history_pos + 1 >= this->history.size());
+		this->SetDirty();
+	}
+
+	/**
+	 * Place current house/industry/cargo choice in the navigation history.
+	 */
+	void AppendHistory()
+	{
+		if (!this->history.empty()) this->history.erase(this->history.begin() + this->history_pos + 1, this->history.end());
+		/* Limit history to 256 entries. */
+		if (this->history.size() >= 256) this->history.erase(this->history.begin());
+		this->history.emplace_back(this->ind_cargo, 0);
+		this->history_pos = this->history.size() - 1;
+		this->UpdateNavigationButtons();
+	}
+
+	/**
+	 * Update the current navigation history scroll position.
+	 */
+	void UpdateHistoryScrollpos()
+	{
+		if (!this->history.empty()) this->history[this->history_pos].second = this->GetScrollbar(WID_IC_SCROLLBAR)->GetPosition();
+	}
+
+	/**
+	 * Move within navigation history.
+	 * @param delta Steps to move within navigation history.
+	 */
+	void NavigateHistory(int delta)
+	{
+		if (delta == 0 || this->history.empty()) return;
+
+		this->history_pos = Clamp(static_cast<int>(this->history_pos) + delta, 0, static_cast<int>(this->history.size()) - 1);
+
+		this->ComputeDisplay(this->history[this->history_pos].first, false);
+		this->GetScrollbar(WID_IC_SCROLLBAR)->SetPosition(this->history[this->history_pos].second);
+		this->UpdateNavigationButtons();
+	}
+
+	/**
+	 * Count the maximal number of cargo types handled by all industry types.
+	 * @return Number of cargo types handled by industry types.
+	 */
+	uint CountIndustryCargoTypes()
+	{
+		uint max_cargoes = 0;
+		for (IndustryType it = 0; it < NUM_INDUSTRYTYPES; ++it) {
+			const IndustrySpec *indsp = GetIndustrySpec(it);
+			if (!indsp->enabled) continue;
+			max_cargoes = std::max<uint>(max_cargoes, std::ranges::count_if(indsp->accepts_cargo, IsValidCargoType));
+			max_cargoes = std::max<uint>(max_cargoes, std::ranges::count_if(indsp->produced_cargo, IsValidCargoType));
+		}
+		return max_cargoes;
+	}
+
+	/**
+	 * Count the maximal number of cargo types handled by all houses.
+	 * Updates the accept and produce cargo type masks handled by houses.
+	 * @return Number of cargo types handled by houses.
+	 */
+	uint CountHouseCargoTypes() const
+	{
+		HouseZones climate_mask = GetClimateMaskForLandscape();
+
+		ChainField::town_accepts.Reset();
+		ChainField::town_produces.Reset();
+
+		/* Count cargoes accepted by houses. Houses are a single field, so we need the total across all house types. */
+		CargoArray acceptance{};
+
+		/* Get the sum of all cargo acceptance for all houses. */
+		for (const HouseSpec &hs : HouseSpec::Specs()) {
+			if (!hs.enabled || !hs.building_availability.Any(climate_mask)) continue;
+			for (CargoType cargotype : hs.accepts_cargo) {
+				if (IsValidCargoType(cargotype)) ++acceptance[cargotype];
+			}
+		}
+
+		/* Build a list of non-empty cargo types for sorting. */
+		std::vector<std::pair<CargoType, uint>> sorted_acceptance;
+		for (CargoType cargotype : EnumRange(NUM_CARGO)) {
+			if (acceptance[cargotype] > 0) sorted_acceptance.emplace_back(cargotype, acceptance[cargotype]);
+		}
+
+		/* Sort the eligible cargo types and limit to the maximum displayable number of cargoes. */
+		if (sorted_acceptance.size() >= ChainField::MAX_CARGOES) {
+			std::ranges::sort(sorted_acceptance, std::greater{}, &std::pair<CargoType, uint>::second);
+			sorted_acceptance.resize(ChainField::MAX_CARGOES);
+		}
+
+		/* Convert to a cargo bitset. */
+		std::ranges::for_each(sorted_acceptance, [](const auto &p) { ChainField::town_accepts.Set(p.first); });
+
+		/* Count cargoes produced by town effects. */
+		for (const CargoSpec *cs : _sorted_cargo_specs) {
+			if (cs->town_production_effect == TownProductionEffect::None) continue;
+			ChainField::town_produces.Set(cs->Index());
+			/* Limit the number of produced cargo types. Unlike accepted cargo types we don't know which
+			 * cargo types have greatest production, so can only limit to the maximum displayable. */
+			if (ChainField::town_produces.Count() >= ChainField::MAX_CARGOES) break;
+		}
+
+		return std::max(ChainField::town_accepts.Count(), ChainField::town_produces.Count());
 	}
 
 	void OnInit() override
 	{
-		/* Initialize static CargoesField size variables. */
-		Dimension d = GetStringBoundingBox(STR_INDUSTRY_CARGOES_PRODUCERS);
-		d = maxdim(d, GetStringBoundingBox(STR_INDUSTRY_CARGOES_CUSTOMERS));
-		d.width  += WidgetDimensions::scaled.frametext.Horizontal();
-		d.height += WidgetDimensions::scaled.frametext.Vertical();
-		CargoesField::small_height = d.height;
+		ChainField::fontsize = IndustryCargoesWindow::small ? FontSize::Small : FontSize::Normal;
 
-		/* Size of the legend blob -- slightly larger than the smallmap legend blob. */
-		CargoesField::legend.height = GetCharacterHeight(FS_SMALL);
-		CargoesField::legend.width = CargoesField::legend.height * 9 / 6;
+		/* Initialize static CargoesField size variables. */
+		Dimension d = GetStringBoundingBox(STR_INDUSTRY_CARGOES_SOURCES, ChainField::fontsize);
+		d = maxdim(d, GetStringBoundingBox(STR_INDUSTRY_CARGOES_DESTINATIONS, ChainField::fontsize));
+		ChainField::small_height = d.height + WidgetDimensions::scaled.frametext.Vertical();
+
+		/* Size of the legend blob -- same size as the smallmap legend blob. */
+		ChainField::legend.height = GetCharacterHeight(FontSize::Small) - ScaleGUITrad(1);
+		ChainField::legend.width = GetCharacterHeight(FontSize::Small) * 9 / 6;
 
 		/* Size of cargo lines. */
-		CargoesField::cargo_line.width = ScaleGUITrad(6);
-		CargoesField::cargo_line.height = CargoesField::cargo_line.width;
+		ChainField::cargo_line.width = ScaleGUITrad(IndustryCargoesWindow::small ? 4 : 6);
+		ChainField::cargo_line.height = ChainField::cargo_line.width;
 
 		/* Size of border between cargo lines and industry boxes. */
-		CargoesField::cargo_border.width = CargoesField::cargo_line.width * 3 / 2;
-		CargoesField::cargo_border.height = CargoesField::cargo_line.width / 2;
+		ChainField::cargo_border.width = ChainField::cargo_line.width * 3 / 2;
+		ChainField::cargo_border.height = ChainField::cargo_line.width / 2;
 
 		/* Size of space between cargo lines. */
-		CargoesField::cargo_space.width = CargoesField::cargo_line.width / 2;
-		CargoesField::cargo_space.height = CargoesField::cargo_line.height / 2;
+		ChainField::cargo_space.width = ChainField::cargo_line.width / 2;
+		ChainField::cargo_space.height = std::max<uint>(GetCharacterHeight(ChainField::fontsize) + WidgetDimensions::scaled.vsep_normal - ChainField::cargo_line.height, ChainField::cargo_line.height / 2);
 
 		/* Size of cargo stub (unconnected cargo line.) */
-		CargoesField::cargo_stub.width = CargoesField::cargo_line.width / 2;
-		CargoesField::cargo_stub.height = CargoesField::cargo_line.height; /* Unused */
+		ChainField::cargo_stub.width = ChainField::cargo_line.width * 2 / 3;
+		ChainField::cargo_stub.height = ChainField::cargo_line.height; /* Unused */
 
-		CargoesField::vert_inter_industry_space = WidgetDimensions::scaled.vsep_wide;
-		CargoesField::blob_distance = WidgetDimensions::scaled.hsep_normal;
+		ChainField::vert_inter_industry_space = WidgetDimensions::scaled.vsep_wide;
+		ChainField::blob_distance = WidgetDimensions::scaled.hsep_normal;
 
-		/* Decide about the size of the box holding the text of an industry type. */
-		this->ind_textsize.width = 0;
-		this->ind_textsize.height = 0;
-		CargoesField::max_cargoes = 0;
-		for (IndustryType it = 0; it < NUM_INDUSTRYTYPES; it++) {
-			const IndustrySpec *indsp = GetIndustrySpec(it);
-			if (!indsp->enabled) continue;
-			this->ind_textsize = maxdim(this->ind_textsize, GetStringBoundingBox(indsp->name));
-			CargoesField::max_cargoes = std::max<uint>(CargoesField::max_cargoes, std::ranges::count_if(indsp->accepts_cargo, IsValidCargoType));
-			CargoesField::max_cargoes = std::max<uint>(CargoesField::max_cargoes, std::ranges::count_if(indsp->produced_cargo, IsValidCargoType));
-		}
-		d.width = std::max(d.width, this->ind_textsize.width);
-		d.height = this->ind_textsize.height;
-		this->ind_textsize = maxdim(this->ind_textsize, GetStringBoundingBox(STR_INDUSTRY_CARGOES_SELECT_INDUSTRY));
+		/* Get the number of cargo types that need to be displayed. */
+		ChainField::max_cargoes = std::max<uint>(this->CountIndustryCargoTypes(), this->CountHouseCargoTypes());
+		assert(ChainField::max_cargoes <= ChainField::MAX_CARGOES);
 
-		/* Compute max size of the cargo texts. */
-		this->cargo_textsize.width = 0;
-		this->cargo_textsize.height = 0;
-		for (const CargoSpec *csp : CargoSpec::Iterate()) {
-			this->cargo_textsize = maxdim(this->cargo_textsize, GetStringBoundingBox(csp->name));
-		}
-		d = maxdim(d, this->cargo_textsize); // Box must also be wide enough to hold any cargo label.
-		this->cargo_textsize = maxdim(this->cargo_textsize, GetStringBoundingBox(STR_INDUSTRY_CARGOES_SELECT_CARGO));
+		/* Compute size of the cargo and industry labels. */
+		d = maxdim(d, GetMaximalSizeCargoString(ChainField::fontsize));
+		d = maxdim(d, GetMaximalSizeIndustryString(ChainField::fontsize));
 
 		d.width += WidgetDimensions::scaled.frametext.Horizontal();
-		/* Ensure the height is enough for the industry type text, for the horizontal connections, and for the cargo labels. */
-		uint min_ind_height = CargoesField::cargo_border.height * 2 + CargoesField::max_cargoes * GetCharacterHeight(FS_NORMAL) + (CargoesField::max_cargoes - 1) * CargoesField::cargo_space.height;
+		/* Ensure the height is enough for all connections. */
+		uint min_ind_height = ChainField::cargo_border.height * 2 + ChainField::GetConnectionHeight();
 		d.height = std::max(d.height + WidgetDimensions::scaled.frametext.Vertical(), min_ind_height);
 
-		CargoesField::industry_width = d.width;
-		CargoesField::normal_height = d.height + CargoesField::vert_inter_industry_space;
+		ChainField::industry_width = d.width;
+		ChainField::normal_height = d.height;
 
-		/* Width of a #CFT_CARGO field. */
-		CargoesField::cargo_field_width = CargoesField::cargo_border.width * 2 + CargoesField::cargo_line.width * CargoesField::max_cargoes + CargoesField::cargo_space.width * (CargoesField::max_cargoes - 1);
+		/* Width of a cargo connection field. */
+		ChainField::connection_field_width = ChainField::cargo_border.width * 2 + ChainField::max_cargoes * (ChainField::cargo_line.width + ChainField::cargo_space.width) - ChainField::cargo_space.width;
+
+		/* Compute size for cargo selection dropdown. */
+		this->cargo_textsize = GetMaximalSizeCargoString();
+		this->cargo_textsize.width += GetLargestCargoIconSize().width + WidgetDimensions::scaled.hsep_normal;
+		this->cargo_textsize = maxdim(this->cargo_textsize, GetStringBoundingBox(STR_INDUSTRY_CARGOES_SELECT_CARGO));
+
+		/* Compute size for industry selection dropdown. */
+		this->ind_textsize = maxdim(GetMaximalSizeIndustryString(), GetStringBoundingBox(STR_INDUSTRY_CARGOES_SELECT_INDUSTRY));
 	}
 
 	void UpdateWidgetSize(WidgetID widget, Dimension &size, [[maybe_unused]] const Dimension &padding, [[maybe_unused]] Dimension &fill, [[maybe_unused]] Dimension &resize) override
 	{
 		switch (widget) {
 			case WID_IC_PANEL:
-				fill.height = resize.height = CargoesField::normal_height;
-				size.width = CargoesField::industry_width * 3 + CargoesField::cargo_field_width * 2 + WidgetDimensions::scaled.frametext.Horizontal();
-				size.height = CargoesField::small_height + 2 * resize.height + WidgetDimensions::scaled.frametext.Vertical();
+				fill.height = resize.height = ChainField::normal_height + ChainField::vert_inter_industry_space;
+				size.width = ChainField::cargo_stub.width * 2 + ChainField::industry_width * 3 + ChainField::connection_field_width * 2 + WidgetDimensions::scaled.frametext.Horizontal();
+				size.height = ChainField::small_height + 2 * resize.height + WidgetDimensions::scaled.frametext.Vertical();
 				break;
 
 			case WID_IC_IND_DROPDOWN:
@@ -2731,30 +2997,13 @@ struct IndustryCargoesWindow : public Window {
 	{
 		if (widget != WID_IC_CAPTION) return this->Window::GetWidgetString(widget, stringid);
 
-		if (this->ind_cargo < NUM_INDUSTRYTYPES) {
-			const IndustrySpec *indsp = GetIndustrySpec(this->ind_cargo);
-			return GetString(STR_INDUSTRY_CARGOES_INDUSTRY_CAPTION, indsp->name);
-		} else {
-			const CargoSpec *csp = CargoSpec::Get(this->ind_cargo - NUM_INDUSTRYTYPES);
-			return GetString(STR_INDUSTRY_CARGOES_CARGO_CAPTION, csp->name);
-		}
-	}
-
-	/**
-	 * Do the two sets of cargoes have a valid cargo in common?
-	 * @param cargoes1 Span of the first cargo list.
-	 * @param cargoes2 Span of the second cargo list.
-	 * @return Arrays have at least one valid cargo in common.
-	 */
-	static bool HasCommonValidCargo(const std::span<const CargoType> cargoes1, const std::span<const CargoType> cargoes2)
-	{
-		for (const CargoType cargo_type1 : cargoes1) {
-			if (!IsValidCargoType(cargo_type1)) continue;
-			for (const CargoType cargo_type2 : cargoes2) {
-				if (cargo_type1 == cargo_type2) return true;
-			}
-		}
-		return false;
+		struct visitor {
+			std::string operator()(std::monostate) { return GetString(STR_NULL); }
+			std::string operator()(IndustryType industry_type) { return GetString(STR_INDUSTRY_CARGOES_INDUSTRY_CAPTION, GetIndustrySpec(industry_type)->name); }
+			std::string operator()(CargoType cargo_type) { return GetString(STR_INDUSTRY_CARGOES_CARGO_CAPTION, CargoSpec::Get(cargo_type)->name); }
+			std::string operator()(HouseID) { return GetString(STR_INDUSTRY_CARGOES_INDUSTRY_CAPTION, STR_INDUSTRY_CARGOES_HOUSES); }
+		};
+		return std::visit(visitor{}, this->ind_cargo);
 	}
 
 	/**
@@ -2762,14 +3011,9 @@ struct IndustryCargoesWindow : public Window {
 	 * @param cargoes Span of cargo list.
 	 * @return Houses can supply at least one of the cargoes.
 	 */
-	static bool HousesCanSupply(const std::span<const CargoType> cargoes)
+	static bool HousesCanSupply(CargoTypes cargoes)
 	{
-		for (const CargoType cargo_type : cargoes) {
-			if (!IsValidCargoType(cargo_type)) continue;
-			TownProductionEffect tpe = CargoSpec::Get(cargo_type)->town_production_effect;
-			if (tpe == TPE_PASSENGERS || tpe == TPE_MAIL) return true;
-		}
-		return false;
+		return ChainField::town_produces.Any(cargoes);
 	}
 
 	/**
@@ -2777,22 +3021,9 @@ struct IndustryCargoesWindow : public Window {
 	 * @param cargoes Span of cargo list.
 	 * @return Houses can accept at least one of the cargoes.
 	 */
-	static bool HousesCanAccept(const std::span<const CargoType> cargoes)
+	static bool HousesCanAccept(CargoTypes cargoes)
 	{
-		HouseZones climate_mask = GetClimateMaskForLandscape();
-
-		for (const CargoType cargo_type : cargoes) {
-			if (!IsValidCargoType(cargo_type)) continue;
-
-			for (const auto &hs : HouseSpec::Specs()) {
-				if (!hs.enabled || !hs.building_availability.Any(climate_mask)) continue;
-
-				for (uint j = 0; j < lengthof(hs.accepts_cargo); j++) {
-					if (hs.cargo_acceptance[j] > 0 && cargo_type == hs.accepts_cargo[j]) return true;
-				}
-			}
-		}
-		return false;
+		return ChainField::town_accepts.Any(cargoes);
 	}
 
 	/**
@@ -2800,14 +3031,14 @@ struct IndustryCargoesWindow : public Window {
 	 * @param cargoes Cargoes to search.
 	 * @return Number of industries that have an accepted cargo in common with the supplied set.
 	 */
-	static int CountMatchingAcceptingIndustries(const std::span<const CargoType> cargoes)
+	static int CountMatchingAcceptingIndustries(CargoTypes cargoes)
 	{
 		int count = 0;
 		for (IndustryType it = 0; it < NUM_INDUSTRYTYPES; it++) {
 			const IndustrySpec *indsp = GetIndustrySpec(it);
 			if (!indsp->enabled) continue;
 
-			if (HasCommonValidCargo(cargoes, indsp->accepts_cargo)) count++;
+			if (cargoes.Any({indsp->accepts_cargo})) ++count;
 		}
 		return count;
 	}
@@ -2817,14 +3048,14 @@ struct IndustryCargoesWindow : public Window {
 	 * @param cargoes Cargoes to search.
 	 * @return Number of industries that have a produced cargo in common with the supplied set.
 	 */
-	static int CountMatchingProducingIndustries(const std::span<const CargoType> cargoes)
+	static int CountMatchingProducingIndustries(CargoTypes cargoes)
 	{
 		int count = 0;
-		for (IndustryType it = 0; it < NUM_INDUSTRYTYPES; it++) {
+		for (IndustryType it = 0; it < NUM_INDUSTRYTYPES; ++it) {
 			const IndustrySpec *indsp = GetIndustrySpec(it);
 			if (!indsp->enabled) continue;
 
-			if (HasCommonValidCargo(cargoes, indsp->produced_cargo)) count++;
+			if (cargoes.Any({indsp->produced_cargo})) ++count;
 		}
 		return count;
 	}
@@ -2832,39 +3063,58 @@ struct IndustryCargoesWindow : public Window {
 	/**
 	 * Shorten the cargo column to just the part between industries.
 	 * @param column Column number of the cargo column.
-	 * @param top    Current top row.
+	 * @param top Current top row.
+	 * @param middle Current middle row.
 	 * @param bottom Current bottom row.
+	 * @param accepting Handle accepting cargoes.
+	 * @param supplying Handle supplying cargoes.
 	 */
-	void ShortenCargoColumn(int column, int top, int bottom)
+	void ShortenConnectionsColumn(int column, int top, int middle, int bottom, bool accepting, bool supplying)
 	{
-		while (top < bottom && !this->fields[top].columns[column].HasConnection()) {
-			this->fields[top].columns[column].MakeEmpty(CFT_EMPTY);
-			top++;
-		}
-		this->fields[top].columns[column].u.cargo.top_end = true;
+		CargoChainField::CargoSlotMask last_skip = CargoChainField::ALL_CARGO_SLOTS;
 
-		while (bottom > top && !this->fields[bottom].columns[column].HasConnection()) {
-			this->fields[bottom].columns[column].MakeEmpty(CFT_EMPTY);
-			bottom--;
+		for (int i = top; i <= middle; ++i) {
+			ConnectionChainField *fld = this->rows[i].columns[column]->Get<ConnectionChainField>();
+			if (fld == nullptr) continue;
+
+			fld->top_end = last_skip;
+
+			if (accepting && this->rows[i].columns[column + 1]->Get<CargoChainField>() != nullptr) break;
+			if (i == middle) break;
+
+			/* Skip cargos until they are first connected. */
+			fld->skip_cargoes = last_skip & ~fld->GetConnections(accepting, supplying);
+			last_skip = fld->skip_cargoes;
 		}
-		this->fields[bottom].columns[column].u.cargo.bottom_end = true;
+
+		last_skip = CargoChainField::ALL_CARGO_SLOTS;
+		for (int i = bottom; i >= middle; --i) {
+			ConnectionChainField *fld = this->rows[i].columns[column]->Get<ConnectionChainField>();
+			if (fld == nullptr) continue;
+
+			fld->bottom_end = last_skip;
+
+			if (supplying && this->rows[i].columns[column - 1]->Get<CargoChainField>() != nullptr) break;
+			if (i == middle) break;
+
+			/* Skip cargos until they are first connected. */
+			fld->skip_cargoes = last_skip & ~fld->GetConnections(accepting, supplying);
+			last_skip = fld->skip_cargoes;
+		}
 	}
 
 	/**
-	 * Place an industry in the fields.
-	 * @param row Row of the new industry.
-	 * @param col Column of the new industry.
-	 * @param it  Industry to place.
+	 * Place an industry/house in the fields.
+	 * @param field The industry or house field to place.
+	 * @param row Row of the new field.
+	 * @param col Column of the new field.
 	 */
-	void PlaceIndustry(int row, int col, IndustryType it)
+	void PlaceAndConnect(std::unique_ptr<AcceptsProducesChainField> &&field, int row, int col)
 	{
-		assert(this->fields[row].columns[col].type == CFT_EMPTY);
-		this->fields[row].columns[col].MakeIndustry(it);
-		if (col == 0) {
-			this->fields[row].ConnectIndustryProduced(col);
-		} else {
-			this->fields[row].ConnectIndustryAccepted(col);
-		}
+		assert(this->rows[row].columns[col] == nullptr);
+		this->rows[row].columns[col] = std::move(field);
+		this->rows[row].ConnectProducedCargo(col);
+		this->rows[row].ConnectAcceptedCargo(col);
 	}
 
 	/**
@@ -2876,151 +3126,165 @@ struct IndustryCargoesWindow : public Window {
 
 		/* Only notify the smallmap window if it exists. In particular, do not
 		 * bring it to the front to prevent messing up any nice layout of the user. */
-		InvalidateWindowClassesData(WC_SMALLMAP, 0);
+		InvalidateWindowClassesData(WindowClass::SmallMap, 0);
 	}
 
 	/**
-	 * Compute what and where to display for industry type \a it.
-	 * @param displayed_it Industry type to display.
+	 * Compute what and where to display for an Accepts/Produces chain field.
+	 * @param field The Accepts/Produces chain field.
+	 * @param accepts List of cargo types the field accepts.
+	 * @param produces List of cargo types the field produces.
 	 */
-	void ComputeIndustryDisplay(IndustryType displayed_it)
+	void ComputeAcceptsProducesIndustryDisplay(std::unique_ptr<AcceptsProducesChainField> &&field, CargoTypes accepts, CargoTypes produces)
 	{
-		this->ind_cargo = displayed_it;
-		_displayed_industries.reset();
-		_displayed_industries.set(displayed_it);
+		this->rows.clear();
+		ChainRow &first_row = this->rows.emplace_back();
+		first_row.columns[0] = std::make_unique<HeaderChainField>(STR_INDUSTRY_CARGOES_SOURCES);
+		first_row.columns[4] = std::make_unique<HeaderChainField>(STR_INDUSTRY_CARGOES_DESTINATIONS);
 
-		this->fields.clear();
-		CargoesRow &first_row = this->fields.emplace_back();
-		first_row.columns[0].MakeHeader(STR_INDUSTRY_CARGOES_PRODUCERS);
-		first_row.columns[1].MakeEmpty(CFT_SMALL_EMPTY);
-		first_row.columns[2].MakeEmpty(CFT_SMALL_EMPTY);
-		first_row.columns[3].MakeEmpty(CFT_SMALL_EMPTY);
-		first_row.columns[4].MakeHeader(STR_INDUSTRY_CARGOES_CUSTOMERS);
+		bool houses_supply = HousesCanSupply(accepts);
+		bool houses_accept = HousesCanAccept(produces);
 
-		const IndustrySpec *central_sp = GetIndustrySpec(displayed_it);
-		bool houses_supply = HousesCanSupply(central_sp->accepts_cargo);
-		bool houses_accept = HousesCanAccept(central_sp->produced_cargo);
-		/* Make a field consisting of two cargo columns. */
-		int num_supp = CountMatchingProducingIndustries(central_sp->accepts_cargo) + houses_supply;
-		int num_cust = CountMatchingAcceptingIndustries(central_sp->produced_cargo) + houses_accept;
+		int num_supp = CountMatchingProducingIndustries(accepts) + houses_supply;
+		int num_cust = CountMatchingAcceptingIndustries(produces) + houses_accept;
 		int num_indrows = std::max(3, std::max(num_supp, num_cust)); // One is needed for the 'it' industry, and 2 for the cargo labels.
+
+		/* Make a field consisting of two cargo columns. */
 		for (int i = 0; i < num_indrows; i++) {
-			CargoesRow &row = this->fields.emplace_back();
-			row.columns[0].MakeEmpty(CFT_EMPTY);
-			row.columns[1].MakeCargo(central_sp->accepts_cargo);
-			row.columns[2].MakeEmpty(CFT_EMPTY);
-			row.columns[3].MakeCargo(central_sp->produced_cargo);
-			row.columns[4].MakeEmpty(CFT_EMPTY);
+			ChainRow &row = this->rows.emplace_back();
+			row.columns[1] = std::make_unique<ConnectionChainField>(accepts);
+			row.columns[3] = std::make_unique<ConnectionChainField>(produces);
 		}
-		/* Add central industry. */
+
+		/* Add central accepts/produces field. */
 		int central_row = 1 + num_indrows / 2;
-		this->fields[central_row].columns[2].MakeIndustry(displayed_it);
-		this->fields[central_row].ConnectIndustryProduced(2);
-		this->fields[central_row].ConnectIndustryAccepted(2);
+		this->rows[central_row].columns[2] = std::move(field);
+		this->rows[central_row].ConnectProducedCargo(2);
+		this->rows[central_row].ConnectAcceptedCargo(2);
 
 		/* Add cargo labels. */
-		this->fields[central_row - 1].MakeCargoLabel(2, true);
-		this->fields[central_row + 1].MakeCargoLabel(2, false);
+		this->rows[central_row - 1].MakeCargoLabel(2, true);
+		this->rows[central_row + 1].MakeCargoLabel(2, false);
 
-		/* Add suppliers and customers of the 'it' industry. */
-		int supp_count = 0;
-		int cust_count = 0;
+		/* Determine start positions, with different rounding to look better with the label position for each side. */
+		int supp_pos = 1 + (num_indrows + 1 - num_supp) / 2;
+		int cust_pos = 1 + (num_indrows - num_cust) / 2;
+
+		/* Add suppliers and customers. */
 		for (IndustryType it : _sorted_industry_types) {
 			const IndustrySpec *indsp = GetIndustrySpec(it);
 			if (!indsp->enabled) continue;
 
-			if (HasCommonValidCargo(central_sp->accepts_cargo, indsp->produced_cargo)) {
-				this->PlaceIndustry(1 + supp_count * num_indrows / num_supp, 0, it);
+			if (accepts.Any({indsp->produced_cargo})) {
+				this->PlaceAndConnect(std::make_unique<IndustryChainField>(it), supp_pos++, 0);
 				_displayed_industries.set(it);
-				supp_count++;
 			}
-			if (HasCommonValidCargo(central_sp->produced_cargo, indsp->accepts_cargo)) {
-				this->PlaceIndustry(1 + cust_count * num_indrows / num_cust, 4, it);
+			if (produces.Any({indsp->accepts_cargo})) {
+				this->PlaceAndConnect(std::make_unique<IndustryChainField>(it), cust_pos++, 4);
 				_displayed_industries.set(it);
-				cust_count++;
 			}
-		}
-		if (houses_supply) {
-			this->PlaceIndustry(1 + supp_count * num_indrows / num_supp, 0, NUM_INDUSTRYTYPES);
-			supp_count++;
-		}
-		if (houses_accept) {
-			this->PlaceIndustry(1 + cust_count * num_indrows / num_cust, 4, NUM_INDUSTRYTYPES);
-			cust_count++;
 		}
 
-		this->ShortenCargoColumn(1, 1, num_indrows);
-		this->ShortenCargoColumn(3, 1, num_indrows);
+		if (houses_supply) this->PlaceAndConnect(std::make_unique<HouseChainField>(), supp_pos++, 0);
+		if (houses_accept) this->PlaceAndConnect(std::make_unique<HouseChainField>(), cust_pos++, 4);
+
+		this->ShortenConnectionsColumn(1, 1, central_row, num_indrows, true, false);
+		this->ShortenConnectionsColumn(3, 1, central_row, num_indrows, false, true);
 		this->vscroll->SetCount(num_indrows);
 		this->SetDirty();
 		this->NotifySmallmap();
 	}
 
 	/**
-	 * Compute what and where to display for cargo type \a cargo_type.
-	 * @param cargo_type Cargo type to display.
+	 * Compute the display for an industry type.
+	 * @param industry_type Industry type to display.
+	 * @return \c true iff the industry type is valid.
 	 */
-	void ComputeCargoDisplay(CargoType cargo_type)
+	bool ComputeIndustryDisplay(IndustryType industry_type)
 	{
-		this->ind_cargo = cargo_type + NUM_INDUSTRYTYPES;
+		if (industry_type >= NUM_INDUSTRYTYPES) return false;
+		if (const IndustryType *ptr = std::get_if<IndustryType>(&this->ind_cargo); ptr != nullptr && *ptr == industry_type) return false;
+
+		this->ind_cargo = industry_type;
+		_displayed_industries.reset();
+		_displayed_industries.set(industry_type);
+
+		const IndustrySpec *indsp = GetIndustrySpec(industry_type);
+		ComputeAcceptsProducesIndustryDisplay(std::make_unique<IndustryChainField>(industry_type), {indsp->accepts_cargo}, {indsp->produced_cargo});
+		return true;
+	}
+
+	/**
+	 * Compute the display for a house.
+	 * @return \c true.
+	 */
+	bool ComputeHouseDisplay()
+	{
+		if (const HouseID *ptr = std::get_if<HouseID>(&this->ind_cargo); ptr != nullptr && *ptr == HouseID{}) return false;
+
+		/* All houses are handled by a single House field, so the HouseID value itself does not matter. */
+		this->ind_cargo = HouseID{};
 		_displayed_industries.reset();
 
-		this->fields.clear();
-		CargoesRow &first_row = this->fields.emplace_back();
-		first_row.columns[0].MakeHeader(STR_INDUSTRY_CARGOES_PRODUCERS);
-		first_row.columns[1].MakeEmpty(CFT_SMALL_EMPTY);
-		first_row.columns[2].MakeHeader(STR_INDUSTRY_CARGOES_CUSTOMERS);
-		first_row.columns[3].MakeEmpty(CFT_SMALL_EMPTY);
-		first_row.columns[4].MakeEmpty(CFT_SMALL_EMPTY);
+		ComputeAcceptsProducesIndustryDisplay(std::make_unique<HouseChainField>(), ChainField::town_accepts, ChainField::town_produces);
+		return true;
+	}
 
-		auto cargoes = std::span(&cargo_type, 1);
+	/**
+	 * Compute what and where to display for cargo type \a cargo_type.
+	 * @param cargo_type Cargo type to display.
+	 * @return \c true iff the cargo type is valid.
+	 */
+	bool ComputeCargoDisplay(CargoType cargo_type)
+	{
+		if (!IsValidCargoType(cargo_type)) return false;
+		if (const CargoType *ptr = std::get_if<CargoType>(&this->ind_cargo); ptr != nullptr && *ptr == cargo_type) return false;
+
+		this->ind_cargo = cargo_type;
+		_displayed_industries.reset();
+
+		this->rows.clear();
+		ChainRow &first_row = this->rows.emplace_back();
+		first_row.columns[0] = std::make_unique<HeaderChainField>(STR_INDUSTRY_CARGOES_SOURCES);
+		first_row.columns[2] = std::make_unique<HeaderChainField>(STR_INDUSTRY_CARGOES_DESTINATIONS);
+
+		CargoTypes cargoes = cargo_type;
 		bool houses_supply = HousesCanSupply(cargoes);
 		bool houses_accept = HousesCanAccept(cargoes);
 		int num_supp = CountMatchingProducingIndustries(cargoes) + houses_supply + 1; // Ensure room for the cargo label.
 		int num_cust = CountMatchingAcceptingIndustries(cargoes) + houses_accept;
 		int num_indrows = std::max(num_supp, num_cust);
 		for (int i = 0; i < num_indrows; i++) {
-			CargoesRow &row = this->fields.emplace_back();
-			row.columns[0].MakeEmpty(CFT_EMPTY);
-			row.columns[1].MakeCargo(cargoes);
-			row.columns[2].MakeEmpty(CFT_EMPTY);
-			row.columns[3].MakeEmpty(CFT_EMPTY);
-			row.columns[4].MakeEmpty(CFT_EMPTY);
+			ChainRow &row = this->rows.emplace_back();
+			row.columns[1] = std::make_unique<ConnectionChainField>(cargoes);
 		}
 
-		this->fields[num_indrows].MakeCargoLabel(0, false); // Add cargo labels at the left bottom.
-
 		/* Add suppliers and customers of the cargo. */
-		int supp_count = 0;
-		int cust_count = 0;
+		int supp_pos = 1 + (num_indrows - num_supp) / 2;
+		int cust_pos = 1 + (num_indrows - num_cust) / 2;
 		for (IndustryType it : _sorted_industry_types) {
 			const IndustrySpec *indsp = GetIndustrySpec(it);
 			if (!indsp->enabled) continue;
 
-			if (HasCommonValidCargo(cargoes, indsp->produced_cargo)) {
-				this->PlaceIndustry(1 + supp_count * num_indrows / num_supp, 0, it);
+			if (cargoes.Any({indsp->produced_cargo})) {
+				this->PlaceAndConnect(std::make_unique<IndustryChainField>(it), supp_pos++, 0);
 				_displayed_industries.set(it);
-				supp_count++;
 			}
-			if (HasCommonValidCargo(cargoes, indsp->accepts_cargo)) {
-				this->PlaceIndustry(1 + cust_count * num_indrows / num_cust, 2, it);
+			if (cargoes.Any({indsp->accepts_cargo})) {
+				this->PlaceAndConnect(std::make_unique<IndustryChainField>(it), cust_pos++, 2);
 				_displayed_industries.set(it);
-				cust_count++;
 			}
 		}
-		if (houses_supply) {
-			this->PlaceIndustry(1 + supp_count * num_indrows / num_supp, 0, NUM_INDUSTRYTYPES);
-			supp_count++;
-		}
-		if (houses_accept) {
-			this->PlaceIndustry(1 + cust_count * num_indrows / num_cust, 2, NUM_INDUSTRYTYPES);
-			cust_count++;
-		}
+		if (houses_supply) this->PlaceAndConnect(std::make_unique<HouseChainField>(), supp_pos++, 0);
+		if (houses_accept) this->PlaceAndConnect(std::make_unique<HouseChainField>(), cust_pos++, 2);
 
-		this->ShortenCargoColumn(1, 1, num_indrows);
+		this->rows[supp_pos].MakeCargoLabel(0, false); // Add cargo labels at the left bottom.
+
+		this->ShortenConnectionsColumn(1, 1, num_indrows, num_indrows, true, true);
 		this->vscroll->SetCount(num_indrows);
 		this->SetDirty();
 		this->NotifySmallmap();
+		return true;
 	}
 
 	/**
@@ -3039,7 +3303,25 @@ struct IndustryCargoesWindow : public Window {
 		}
 
 		assert(data >= 0 && data < NUM_INDUSTRYTYPES);
-		this->ComputeIndustryDisplay(data);
+		this->ComputeDisplay(static_cast<IndustryType>(data));
+	}
+
+	/**
+	 * Get the area covered by the cargo chain display.
+	 * @param r Rect of the panel widget.
+	 * @return Rect wtihin the panel widget.
+	 */
+	Rect GetRowRect(const Rect &r) const
+	{
+		const NWidgetBase *nw = this->GetWidget<NWidgetBase>(WID_IC_PANEL);
+		bool showing_cargo = std::holds_alternative<CargoType>(this->ind_cargo);
+
+		return r
+			.Shrink(WidgetDimensions::scaled.frametext)
+			.Translate(0, -this->vscroll->GetPosition() * nw->resize_y)
+			.CentreToWidth(showing_cargo
+				? (2 * ChainField::industry_width + 1 * ChainField::connection_field_width)
+				: (3 * ChainField::industry_width + 2 * ChainField::connection_field_width));
 	}
 
 	void DrawWidget(const Rect &r, WidgetID widget) const override
@@ -3049,116 +3331,82 @@ struct IndustryCargoesWindow : public Window {
 		Rect ir = r.Shrink(WidgetDimensions::scaled.bevel);
 		DrawPixelInfo tmp_dpi;
 		if (!FillDrawPixelInfo(&tmp_dpi, ir)) return;
+		/* Keep coordinates relative to the window. */
+		tmp_dpi.left += ir.left;
+		tmp_dpi.top += ir.top;
 		AutoRestoreBackup dpi_backup(_cur_dpi, &tmp_dpi);
 
-		int left_pos = WidgetDimensions::scaled.frametext.left - WidgetDimensions::scaled.bevel.left;
-		if (this->ind_cargo >= NUM_INDUSTRYTYPES) left_pos += (CargoesField::industry_width + CargoesField::cargo_field_width) / 2;
-		int last_column = (this->ind_cargo < NUM_INDUSTRYTYPES) ? 4 : 2;
-
-		const NWidgetBase *nwp = this->GetWidget<NWidgetBase>(WID_IC_PANEL);
-		int vpos = WidgetDimensions::scaled.frametext.top - WidgetDimensions::scaled.bevel.top - this->vscroll->GetPosition() * nwp->resize_y;
-		int row_height = CargoesField::small_height;
-		for (const auto &field : this->fields) {
-			if (vpos + row_height >= 0) {
-				int xpos = left_pos;
-				int col, dir;
-				if (_current_text_dir == TD_RTL) {
-					col = last_column;
-					dir = -1;
-				} else {
-					col = 0;
-					dir = 1;
-				}
-				while (col >= 0 && col <= last_column) {
-					field.columns[col].Draw(xpos, vpos);
-					xpos += (col & 1) ? CargoesField::cargo_field_width : CargoesField::industry_width;
-					col += dir;
-				}
-			}
-			vpos += row_height;
-			if (vpos >= height) break;
-			row_height = CargoesField::normal_height;
+		Rect r_row = this->GetRowRect(r);
+		for (const ChainRow &row : this->rows) {
+			int row_height = row.Height();
+			row.Draw(r_row.WithHeight(row_height));
+			r_row = r_row.Translate(0, row_height + ChainField::vert_inter_industry_space);
 		}
 	}
 
 	/**
-	 * Calculate in which field was clicked, and within the field, at what position.
+	 * Calculate in which field was clicked.
 	 * @param pt Clicked position in the #WID_IC_PANEL widget.
-	 * @param fieldxy If \c true is returned, field x/y coordinate of \a pt.
-	 * @param xy      If \c true is returned, x/y coordinate with in the field.
-	 * @return Clicked at a valid position.
+	 * @return Whether a field was clicked, the field's column and row, and the Rect of the field.
 	 */
-	bool CalculatePositionInWidget(Point pt, Point *fieldxy, Point *xy)
+	ChainField::ClickedAtResult ClickedAt(Point pt) const
 	{
 		const NWidgetBase *nw = this->GetWidget<NWidgetBase>(WID_IC_PANEL);
-		pt.x -= nw->pos_x;
-		pt.y -= nw->pos_y;
+		Rect r = this->GetRowRect(nw->GetCurrentRect());
 
-		int vpos = WidgetDimensions::scaled.frametext.top + CargoesField::small_height - this->vscroll->GetPosition() * nw->resize_y;
-		if (pt.y < vpos) return false;
+		for (auto it = this->rows.begin(); it != this->rows.end(); ++it) {
+			uint row_height = it->Height();
 
-		int row = (pt.y - vpos) / CargoesField::normal_height; // row is relative to row 1.
-		if (row + 1 >= (int)this->fields.size()) return false;
-		vpos = pt.y - vpos - row * CargoesField::normal_height; // Position in the row + 1 field
-		row++; // rebase row to match index of this->fields.
+			auto result = it->ClickedAt(r.WithHeight(row_height), pt);
+			if (!std::holds_alternative<std::monostate>(result)) return result;
 
-		int xpos = 2 * WidgetDimensions::scaled.frametext.left + ((this->ind_cargo < NUM_INDUSTRYTYPES) ? 0 :  (CargoesField::industry_width + CargoesField::cargo_field_width) / 2);
-		if (pt.x < xpos) return false;
-		int column;
-		for (column = 0; column <= 5; column++) {
-			int width = (column & 1) ? CargoesField::cargo_field_width : CargoesField::industry_width;
-			if (pt.x < xpos + width) break;
-			xpos += width;
+			r = r.Translate(0, row_height + ChainField::vert_inter_industry_space);
 		}
-		int num_columns = (this->ind_cargo < NUM_INDUSTRYTYPES) ? 4 : 2;
-		if (column > num_columns) return false;
-		xpos = pt.x - xpos;
 
-		/* Return both positions, compensating for RTL languages (which works due to the equal symmetry in both displays). */
-		fieldxy->y = row;
-		xy->y = vpos;
-		if (_current_text_dir == TD_RTL) {
-			fieldxy->x = num_columns - column;
-			xy->x = ((column & 1) ? CargoesField::cargo_field_width : CargoesField::industry_width) - xpos;
-		} else {
-			fieldxy->x = column;
-			xy->x = xpos;
+		return {};
+	}
+
+	/**
+	 * Compute the cargo chain display.
+	 * @param clicked_at The clicked at result.
+	 * @param update_history \c true if navigation history should be updated.
+	 */
+	void ComputeDisplay(ChainField::ClickedAtResult clicked_at, bool update_history = true)
+	{
+		if (update_history) this->UpdateHistoryScrollpos();
+
+		struct visitor {
+			IndustryCargoesWindow *w;
+			bool operator()(std::monostate) { return false; }
+			bool operator()(HouseID) { return this->w->ComputeHouseDisplay(); }
+			bool operator()(IndustryType industry_type) { return this->w->ComputeIndustryDisplay(industry_type); }
+			bool operator()(CargoType cargo_type) { return this->w->ComputeCargoDisplay(cargo_type); }
+		};
+		if (std::visit(visitor{this}, clicked_at) && update_history) {
+			this->AppendHistory();
+			SndClickBeep();
 		}
-		return true;
 	}
 
 	void OnClick([[maybe_unused]] Point pt, WidgetID widget, [[maybe_unused]] int click_count) override
 	{
 		switch (widget) {
-			case WID_IC_PANEL: {
-				Point fieldxy, xy;
-				if (!CalculatePositionInWidget(pt, &fieldxy, &xy)) return;
-
-				const CargoesField *fld = this->fields[fieldxy.y].columns + fieldxy.x;
-				switch (fld->type) {
-					case CFT_INDUSTRY:
-						if (fld->u.industry.ind_type < NUM_INDUSTRYTYPES) this->ComputeIndustryDisplay(fld->u.industry.ind_type);
-						break;
-
-					case CFT_CARGO: {
-						CargoesField *lft = (fieldxy.x > 0) ? this->fields[fieldxy.y].columns + fieldxy.x - 1 : nullptr;
-						CargoesField *rgt = (fieldxy.x < 4) ? this->fields[fieldxy.y].columns + fieldxy.x + 1 : nullptr;
-						CargoType cargo_type = fld->CargoClickedAt(lft, rgt, xy);
-						if (IsValidCargoType(cargo_type)) this->ComputeCargoDisplay(cargo_type);
-						break;
-					}
-
-					case CFT_CARGO_LABEL: {
-						CargoType cargo_type = fld->CargoLabelClickedAt(xy);
-						if (IsValidCargoType(cargo_type)) this->ComputeCargoDisplay(cargo_type);
-						break;
-					}
-
-					default:
-						break;
-				}
+			case WID_IC_TOGGLE_SIZE:
+				this->small = !this->small;
+				this->ReInit();
 				break;
-			}
+
+			case WID_IC_PANEL:
+				this->ComputeDisplay(this->ClickedAt(pt));
+				break;
+
+			case WID_IC_NAVBACK:
+				this->NavigateHistory(-1);
+				break;
+
+			case WID_IC_NAVFORWARD:
+				this->NavigateHistory(+1);
+				break;
 
 			case WID_IC_NOTIFY:
 				this->ToggleWidgetLoweredState(WID_IC_NOTIFY);
@@ -3166,7 +3414,7 @@ struct IndustryCargoesWindow : public Window {
 				SndClickBeep();
 
 				if (this->IsWidgetLowered(WID_IC_NOTIFY)) {
-					if (FindWindowByClass(WC_SMALLMAP) == nullptr) citymania::ShowSmallMap();
+					if (FindWindowByClass(WindowClass::SmallMap) == nullptr) citymania::ShowSmallMap();
 					this->NotifySmallmap();
 				}
 				break;
@@ -3184,8 +3432,10 @@ struct IndustryCargoesWindow : public Window {
 					lst.push_back(CMMakeDropDownListIconItem(d, cs->GetCargoIcon(), PAL_NONE, std::move(cargo_str), cs->Index()));
 				}
 				if (!lst.empty()) {
-					int selected = (this->ind_cargo >= NUM_INDUSTRYTYPES) ? (int)(this->ind_cargo - NUM_INDUSTRYTYPES) : -1;
-					ShowDropDownList(this, std::move(lst), selected, WID_IC_CARGO_DROPDOWN);
+					static std::string cargo_filter;
+					int selected = -1;
+					if (CargoType *ptr = std::get_if<CargoType>(&this->ind_cargo); ptr != nullptr) selected = to_underlying(*ptr);
+					ShowDropDownList(this, std::move(lst), selected, WID_IC_CARGO_DROPDOWN, 0, DropDownOption::Filterable, &cargo_filter);
 				}
 				break;
 			}
@@ -3204,9 +3454,17 @@ struct IndustryCargoesWindow : public Window {
 
 					lst.push_back(MakeDropDownListStringItem(std::move(indsp_str), ind, false));
 				}
+				if (!lst.empty()) lst.push_back(MakeDropDownListDividerItem());
+				lst.push_back(MakeDropDownListStringItem(STR_INDUSTRY_CARGOES_HOUSES, INT_MAX));
 				if (!lst.empty()) {
-					int selected = (this->ind_cargo < NUM_INDUSTRYTYPES) ? (int)this->ind_cargo : -1;
-					ShowDropDownList(this, std::move(lst), selected, WID_IC_IND_DROPDOWN);
+					static std::string cargo_filter;
+					int selected = -1;
+					if (IndustryType *ptr = std::get_if<IndustryType>(&this->ind_cargo); ptr != nullptr) {
+						selected = *ptr;
+					} else if (std::holds_alternative<HouseID>(this->ind_cargo)) {
+						selected = INT_MAX;
+					}
+					ShowDropDownList(this, std::move(lst), selected, WID_IC_IND_DROPDOWN, 0, DropDownOption::Filterable, &cargo_filter);
 				}
 				break;
 			}
@@ -3215,15 +3473,17 @@ struct IndustryCargoesWindow : public Window {
 
 	void OnDropdownSelect(WidgetID widget, int index, int) override
 	{
-		if (index < 0) return;
-
 		switch (widget) {
 			case WID_IC_CARGO_DROPDOWN:
-				this->ComputeCargoDisplay(index);
+				if (index >= 0) this->ComputeDisplay(static_cast<CargoType>(index));
 				break;
 
 			case WID_IC_IND_DROPDOWN:
-				this->ComputeIndustryDisplay(index);
+				if (index == INT_MAX) {
+					this->ComputeDisplay(HouseID{});
+				} else if (index >= 0) {
+					this->ComputeDisplay(static_cast<IndustryType>(index));
+				}
 				break;
 		}
 	}
@@ -3232,45 +3492,38 @@ struct IndustryCargoesWindow : public Window {
 	{
 		if (widget != WID_IC_PANEL) return false;
 
-		Point fieldxy, xy;
-		if (!CalculatePositionInWidget(pt, &fieldxy, &xy)) return false;
-
-		const CargoesField *fld = this->fields[fieldxy.y].columns + fieldxy.x;
-		CargoType cargo_type = INVALID_CARGO;
-		switch (fld->type) {
-			case CFT_CARGO: {
-				CargoesField *lft = (fieldxy.x > 0) ? this->fields[fieldxy.y].columns + fieldxy.x - 1 : nullptr;
-				CargoesField *rgt = (fieldxy.x < 4) ? this->fields[fieldxy.y].columns + fieldxy.x + 1 : nullptr;
-				cargo_type = fld->CargoClickedAt(lft, rgt, xy);
-				break;
+		struct visitor {
+			IndustryCargoesWindow *w; ///< The industry cargoes window.
+			TooltipCloseCondition close_cond; ///< The tooltip condition.
+			bool operator()(std::monostate)
+			{
+				return false;
 			}
-
-			case CFT_CARGO_LABEL: {
-				cargo_type = fld->CargoLabelClickedAt(xy);
-				break;
-			}
-
-			case CFT_INDUSTRY:
-				if (fld->u.industry.ind_type < NUM_INDUSTRYTYPES && (this->ind_cargo >= NUM_INDUSTRYTYPES || fieldxy.x != 2)) {
-					GuiShowTooltips(this, GetEncodedString(STR_INDUSTRY_CARGOES_INDUSTRY_TOOLTIP), close_cond);
-				}
+			bool operator()(HouseID)
+			{
+				GuiShowTooltips(this->w, GetEncodedString(STR_INDUSTRY_CARGOES_ACCEPTS_PRODUCES_TOOLTIP, STR_INDUSTRY_CARGOES_HOUSES, ChainField::town_accepts, ChainField::town_produces), this->close_cond);
 				return true;
+			}
+			bool operator()(IndustryType industry_type)
+			{
+				const IndustrySpec *indsp = GetIndustrySpec(industry_type);
+				GuiShowTooltips(this->w, GetEncodedString(STR_INDUSTRY_CARGOES_ACCEPTS_PRODUCES_TOOLTIP, indsp->name, CargoTypes{indsp->accepts_cargo}, CargoTypes{indsp->produced_cargo}), this->close_cond);
+				return true;
+			}
+			bool operator()(CargoType cargo_type)
+			{
+				if (!IsValidCargoType(cargo_type)) return false;
+				GuiShowTooltips(this->w, GetEncodedString(CargoSpec::Get(cargo_type)->name), close_cond);
+				return true;
+			}
+		};
 
-			default:
-				break;
-		}
-		if (IsValidCargoType(cargo_type) && (this->ind_cargo < NUM_INDUSTRYTYPES || cargo_type != this->ind_cargo - NUM_INDUSTRYTYPES)) {
-			const CargoSpec *csp = CargoSpec::Get(cargo_type);
-			GuiShowTooltips(this, GetEncodedString(STR_INDUSTRY_CARGOES_CARGO_TOOLTIP, csp->name), close_cond);
-			return true;
-		}
-
-		return false;
+		return std::visit(visitor{this, close_cond}, this->ClickedAt(pt));
 	}
 
 	void OnResize() override
 	{
-		this->vscroll->SetCapacityFromWidget(this, WID_IC_PANEL, WidgetDimensions::scaled.framerect.Vertical() + CargoesField::small_height);
+		this->vscroll->SetCapacityFromWidget(this, WID_IC_PANEL, WidgetDimensions::scaled.framerect.Vertical() + ChainField::small_height);
 	}
 };
 
@@ -3291,7 +3544,7 @@ static void ShowIndustryCargoesWindow(IndustryType id)
 		if (id >= NUM_INDUSTRYTYPES) return;
 	}
 
-	Window *w = BringWindowToFrontById(WC_INDUSTRY_CARGOES, 0);
+	Window *w = BringWindowToFrontById(WindowClass::IndustryCargoes, 0);
 	if (w != nullptr) {
 		w->InvalidateData(id);
 		return;

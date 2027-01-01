@@ -1,6 +1,7 @@
 #ifndef CMEXT_TYPE_HPP
 #define CMEXT_TYPE_HPP
 
+#include "../core/format.hpp"
 #include "../core/geometry_type.hpp"
 #include "../core/overflowsafe_type.hpp"
 
@@ -118,7 +119,7 @@ struct fmt::formatter<OverflowSafeInt<T>> {
     constexpr auto parse(format_parse_context& ctx) { return ctx.begin(); }
 
     template <typename FormatContext>
-    auto format(const OverflowSafeInt<T>& i, FormatContext& ctx) {
+    auto format(const OverflowSafeInt<T>& i, FormatContext& ctx) const {
         return fmt::format_to(ctx.out(), "{}", static_cast<T>(i));
     }
 };
@@ -128,7 +129,7 @@ struct fmt::formatter<Point> {
     constexpr auto parse(format_parse_context& ctx) { return ctx.begin(); }
 
     template <typename FormatContext>
-    auto format(const Point& pt, FormatContext& ctx) {
+    auto format(const Point& pt, FormatContext& ctx) const {
         return fmt::format_to(ctx.out(), "({},{})", pt.x, pt.y);
     }
 };

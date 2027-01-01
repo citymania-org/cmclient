@@ -14,11 +14,11 @@
 #include "../window_func.h"
 #include "../error.h"
 #include "../fileio_func.h"
+#include "../newgrf.h"
 #include "../base_media_base.h"
 #include "../base_media_graphics.h"
 #include "../base_media_music.h"
 #include "../base_media_sounds.h"
-#include "../settings_type.h"
 #include "../strings_func.h"
 #include "../timer/timer.h"
 #include "../timer/timer_window.h"
@@ -46,10 +46,10 @@ extern bool HasScenario(const ContentInfo &ci, bool md5sum);
 /** The client we use to connect to the server. */
 ClientNetworkContentSocketHandler _network_content_client;
 
-/** Wrapper function for the HasProc */
+/** Check whether NewGRF content exists. @copydoc HasContentProc */
 static bool HasGRFConfig(const ContentInfo &ci, bool md5sum)
 {
-	return FindGRFConfig(std::byteswap(ci.unique_id), md5sum ? FGCM_EXACT : FGCM_ANY, md5sum ? &ci.md5sum : nullptr) != nullptr;
+	return FindGRFConfig(UnflattenNewGRFLabel<GrfID>(std::byteswap(ci.unique_id)), md5sum ? FindGRFConfigMode::Exact : FindGRFConfigMode::Any, md5sum ? &ci.md5sum : nullptr) != nullptr;
 }
 
 /**
@@ -69,21 +69,21 @@ using HasContentProc = bool(const ContentInfo &ci, bool md5sum);
 static HasContentProc *GetHasContentProcforContentType(ContentType type)
 {
 	switch (type) {
-		case CONTENT_TYPE_NEWGRF: return HasGRFConfig;
-		case CONTENT_TYPE_BASE_GRAPHICS: return BaseGraphics::HasSet;
-		case CONTENT_TYPE_BASE_MUSIC: return BaseMusic::HasSet;
-		case CONTENT_TYPE_BASE_SOUNDS: return BaseSounds::HasSet;
-		case CONTENT_TYPE_AI: return AI::HasAI;
-		case CONTENT_TYPE_AI_LIBRARY: return AI::HasAILibrary;
-		case CONTENT_TYPE_GAME: return Game::HasGame;
-		case CONTENT_TYPE_GAME_LIBRARY: return Game::HasGameLibrary;
-		case CONTENT_TYPE_SCENARIO: return HasScenario;
-		case CONTENT_TYPE_HEIGHTMAP: return HasScenario;
+		case ContentType::NewGRF: return HasGRFConfig;
+		case ContentType::BaseGraphics: return BaseGraphics::HasSet;
+		case ContentType::BaseMusic: return BaseMusic::HasSet;
+		case ContentType::BaseSounds: return BaseSounds::HasSet;
+		case ContentType::Ai: return AI::HasAI;
+		case ContentType::AiLibrary: return AI::HasAILibrary;
+		case ContentType::Gs: return Game::HasGame;
+		case ContentType::GsLibrary: return Game::HasGameLibrary;
+		case ContentType::Scenario: return HasScenario;
+		case ContentType::Heightmap: return HasScenario;
 		default: return nullptr;
 	}
 }
 
-bool ClientNetworkContentSocketHandler::Receive_SERVER_INFO(Packet &p)
+bool ClientNetworkContentSocketHandler::ReceiveServerInfo(Packet &p)
 {
 	auto ci = std::make_unique<ContentInfo>();
 	ci->type     = (ContentType)p.Recv_uint8();
@@ -174,24 +174,24 @@ bool ClientNetworkContentSocketHandler::Receive_SERVER_INFO(Packet &p)
  */
 void ClientNetworkContentSocketHandler::RequestContentList(ContentType type)
 {
-	if (type == CONTENT_TYPE_END) {
-		this->RequestContentList(CONTENT_TYPE_BASE_GRAPHICS);
-		this->RequestContentList(CONTENT_TYPE_BASE_MUSIC);
-		this->RequestContentList(CONTENT_TYPE_BASE_SOUNDS);
-		this->RequestContentList(CONTENT_TYPE_SCENARIO);
-		this->RequestContentList(CONTENT_TYPE_HEIGHTMAP);
-		this->RequestContentList(CONTENT_TYPE_AI);
-		this->RequestContentList(CONTENT_TYPE_AI_LIBRARY);
-		this->RequestContentList(CONTENT_TYPE_GAME);
-		this->RequestContentList(CONTENT_TYPE_GAME_LIBRARY);
-		this->RequestContentList(CONTENT_TYPE_NEWGRF);
+	if (type == ContentType::End) {
+		this->RequestContentList(ContentType::BaseGraphics);
+		this->RequestContentList(ContentType::BaseMusic);
+		this->RequestContentList(ContentType::BaseSounds);
+		this->RequestContentList(ContentType::Scenario);
+		this->RequestContentList(ContentType::Heightmap);
+		this->RequestContentList(ContentType::Ai);
+		this->RequestContentList(ContentType::AiLibrary);
+		this->RequestContentList(ContentType::Gs);
+		this->RequestContentList(ContentType::GsLibrary);
+		this->RequestContentList(ContentType::NewGRF);
 		return;
 	}
 
 	this->Connect();
 
-	auto p = std::make_unique<Packet>(this, PACKET_CONTENT_CLIENT_INFO_LIST);
-	p->Send_uint8 ((uint8_t)type);
+	auto p = std::make_unique<Packet>(this, PacketContentType::ClientInfoList);
+	p->Send_uint8 (to_underlying(type));
 	p->Send_uint32(0xffffffff);
 	p->Send_uint8 (1);
 	p->Send_string("vanilla");
@@ -212,7 +212,6 @@ void ClientNetworkContentSocketHandler::RequestContentList(ContentType type)
 
 /**
  * Request the content list for a given number of content IDs.
- * @param count The number of IDs to request.
  * @param content_ids The unique identifiers of the content to request information about.
  */
 void ClientNetworkContentSocketHandler::RequestContentList(std::span<const ContentID> content_ids)
@@ -230,7 +229,7 @@ void ClientNetworkContentSocketHandler::RequestContentList(std::span<const Conte
 	for (auto it = std::begin(content_ids); it != std::end(content_ids); /* nothing */) {
 		auto last = std::ranges::next(it, MAX_CONTENT_IDS_PER_PACKET, std::end(content_ids));
 
-		auto p = std::make_unique<Packet>(this, PACKET_CONTENT_CLIENT_INFO_ID, TCP_MTU);
+		auto p = std::make_unique<Packet>(this, PacketContentType::ClientInfoID, TCP_MTU);
 		p->Send_uint16(std::distance(it, last));
 
 		for (; it != last; ++it) {
@@ -256,7 +255,7 @@ void ClientNetworkContentSocketHandler::RequestContentList(ContentVector *cv, bo
 	assert(cv->size() < (TCP_MTU - sizeof(PacketSize) - sizeof(uint8_t) - sizeof(uint8_t)) /
 			(sizeof(uint8_t) + sizeof(uint32_t) + (send_md5sum ? MD5_HASH_BYTES : 0)));
 
-	auto p = std::make_unique<Packet>(this, send_md5sum ? PACKET_CONTENT_CLIENT_INFO_EXTID_MD5 : PACKET_CONTENT_CLIENT_INFO_EXTID, TCP_MTU);
+	auto p = std::make_unique<Packet>(this, send_md5sum ? PacketContentType::ClientInfoExternalIDMD5 : PacketContentType::ClientInfoExternalID, TCP_MTU);
 	p->Send_uint8((uint8_t)cv->size());
 
 	for (const auto &ci : *cv) {
@@ -289,7 +288,7 @@ void ClientNetworkContentSocketHandler::RequestContentList(ContentVector *cv, bo
  * @param[out] bytes The number of bytes we are going to download.
  * @param fallback Whether to use the fallback or not.
  */
-void ClientNetworkContentSocketHandler::DownloadSelectedContent(uint &files, uint &bytes, bool fallback)
+void ClientNetworkContentSocketHandler::DownloadSelectedContent(uint &files, uint64_t &bytes, bool fallback)
 {
 	bytes = 0;
 
@@ -348,7 +347,7 @@ void ClientNetworkContentSocketHandler::DownloadSelectedContentFallback(const Co
 		 * The rest of the packet can be used for the IDs. */
 		uint p_count = std::min<uint>(count, (TCP_MTU - sizeof(PacketSize) - sizeof(uint8_t) - sizeof(uint16_t)) / sizeof(uint32_t));
 
-		auto p = std::make_unique<Packet>(this, PACKET_CONTENT_CLIENT_CONTENT, TCP_MTU);
+		auto p = std::make_unique<Packet>(this, PacketContentType::ClientContent, TCP_MTU);
 		p->Send_uint16(p_count);
 
 		for (uint i = 0; i < p_count; i++) {
@@ -371,9 +370,9 @@ void ClientNetworkContentSocketHandler::DownloadSelectedContentFallback(const Co
 static std::string GetFullFilename(const ContentInfo &ci, bool compressed)
 {
 	Subdirectory dir = GetContentInfoSubDir(ci.type);
-	if (dir == NO_DIRECTORY) return {};
+	if (dir == Subdirectory::None) return {};
 
-	std::string buf = FioGetDirectory(SP_AUTODOWNLOAD_DIR, dir);
+	std::string buf = FioGetDirectory(Searchpath::AutodownloadDir, dir);
 	buf += ci.filename;
 	buf += compressed ? ".tar.gz" : ".tar";
 
@@ -447,7 +446,7 @@ static bool GunzipFile(const ContentInfo &ci)
 #endif /* defined(WITH_ZLIB) */
 }
 
-bool ClientNetworkContentSocketHandler::Receive_SERVER_CONTENT(Packet &p)
+bool ClientNetworkContentSocketHandler::ReceiveServerContent(Packet &p)
 {
 	if (!this->cur_file.has_value()) {
 		/* When we haven't opened a file this must be our first packet with metadata. */
@@ -457,29 +456,38 @@ bool ClientNetworkContentSocketHandler::Receive_SERVER_CONTENT(Packet &p)
 		this->cur_info->filesize = p.Recv_uint32();
 		this->cur_info->filename = p.Recv_string(NETWORK_CONTENT_FILENAME_LENGTH);
 
+		/* Check for the server sneaking in '..', '/' or '\'. */
+		if (this->cur_info->filename.find("..") != std::string::npos ||
+				this->cur_info->filename.find('/') != std::string::npos ||
+				this->cur_info->filename.find('\\') != std::string::npos) {
+			Debug(Facility::Net, Severity::Error, "Invalid filename received [{}]", this->cur_info->filename);
+			this->CloseConnection();
+			return false;
+		}
+
 		if (!this->BeforeDownload()) {
 			this->CloseConnection();
 			return false;
 		}
 	} else {
 		/* We have a file opened, thus are downloading internal content */
-		ssize_t to_read = p.RemainingBytesToTransfer();
+		std::ptrdiff_t to_read = p.RemainingBytesToTransfer();
 		auto write_to_disk = [this](std::span<const uint8_t> buffer) {
 			return fwrite(buffer.data(), 1, buffer.size(), *this->cur_file);
 		};
 		if (to_read != 0 && p.TransferOut(write_to_disk) != to_read) {
-			CloseWindowById(WC_NETWORK_STATUS_WINDOW, WN_NETWORK_STATUS_WINDOW_CONTENT_DOWNLOAD);
+			CloseWindowById(WindowClass::NetworkStatus, NetworkStatusWindowNumber::ContentDownload);
 			ShowErrorMessage(
 				GetEncodedString(STR_CONTENT_ERROR_COULD_NOT_DOWNLOAD),
 				GetEncodedString(STR_CONTENT_ERROR_COULD_NOT_DOWNLOAD_FILE_NOT_WRITABLE),
-				WL_ERROR);
+				WarningLevel::Error);
 			this->CloseConnection();
 			this->cur_file.reset();
 
 			return false;
 		}
 
-		this->OnDownloadProgress(*this->cur_info, (int)to_read);
+		this->OnDownloadProgress(*this->cur_info, to_read);
 
 		if (to_read == 0) this->AfterDownload();
 	}
@@ -503,11 +511,11 @@ bool ClientNetworkContentSocketHandler::BeforeDownload()
 		std::string filename = GetFullFilename(*this->cur_info, true);
 		if (filename.empty() || !(this->cur_file = FileHandle::Open(filename, "wb")).has_value()) {
 			/* Unless that fails of course... */
-			CloseWindowById(WC_NETWORK_STATUS_WINDOW, WN_NETWORK_STATUS_WINDOW_CONTENT_DOWNLOAD);
+			CloseWindowById(WindowClass::NetworkStatus, NetworkStatusWindowNumber::ContentDownload);
 			ShowErrorMessage(
 				GetEncodedString(STR_CONTENT_ERROR_COULD_NOT_DOWNLOAD),
 				GetEncodedString(STR_CONTENT_ERROR_COULD_NOT_DOWNLOAD_FILE_NOT_WRITABLE),
-				WL_ERROR);
+				WarningLevel::Error);
 			return false;
 		}
 	}
@@ -528,15 +536,15 @@ void ClientNetworkContentSocketHandler::AfterDownload()
 		FioRemove(GetFullFilename(*this->cur_info, true));
 
 		Subdirectory sd = GetContentInfoSubDir(this->cur_info->type);
-		if (sd == NO_DIRECTORY) NOT_REACHED();
+		if (sd == Subdirectory::None) NOT_REACHED();
 
 		TarScanner ts;
 		std::string fname = GetFullFilename(*this->cur_info, false);
 		ts.AddFile(sd, fname);
 
-		if (this->cur_info->type == CONTENT_TYPE_BASE_MUSIC) {
+		if (this->cur_info->type == ContentType::BaseMusic) {
 			/* Music can't be in a tar. So extract the tar! */
-			ExtractTar(fname, BASESET_DIR);
+			ExtractTar(fname, Subdirectory::Baseset);
 			FioRemove(fname);
 		}
 
@@ -546,7 +554,7 @@ void ClientNetworkContentSocketHandler::AfterDownload()
 
 		this->OnDownloadComplete(this->cur_info->id);
 	} else {
-		ShowErrorMessage(GetEncodedString(STR_CONTENT_ERROR_COULD_NOT_EXTRACT), {}, WL_ERROR);
+		ShowErrorMessage(GetEncodedString(STR_CONTENT_ERROR_COULD_NOT_EXTRACT), {}, WarningLevel::Error);
 	}
 }
 
@@ -570,7 +578,8 @@ void ClientNetworkContentSocketHandler::OnFailure()
 
 	/* If we fail, download the rest via the 'old' system. */
 	if (!this->is_cancelled) {
-		uint files, bytes;
+		uint files;
+		uint64_t bytes;
 
 		this->DownloadSelectedContent(files, bytes, true);
 	}
@@ -606,7 +615,7 @@ void ClientNetworkContentSocketHandler::OnReceiveData(std::unique_ptr<char[]> da
 			this->OnFailure();
 		} else {
 			/* Just received the data. */
-			this->OnDownloadProgress(*this->cur_info, (int)length);
+			this->OnDownloadProgress(*this->cur_info, length);
 		}
 
 		/* Nothing more to do now. */
@@ -677,6 +686,13 @@ void ClientNetworkContentSocketHandler::OnReceiveData(std::unique_ptr<char[]> da
 				filename = filename.substr(0, pos);
 			}
 
+			/* Check for the server sneaking in '..' or '\'. '/' are already removed by the loop above. */
+			if (filename.find("..") != std::string::npos ||
+					filename.find('\\') != std::string::npos) {
+				Debug(Facility::Net, Severity::Error, "Invalid filename received [{}]", filename);
+				throw std::exception{};
+			}
+
 			/* Copy the string, without extension, to the filename. */
 			this->cur_info->filename = filename;
 
@@ -696,7 +712,7 @@ class NetworkContentConnecter : public TCPConnecter {
 public:
 	/**
 	 * Initiate the connecting.
-	 * @param address The address of the server.
+	 * @param connection_string The address of the server.
 	 */
 	NetworkContentConnecter(std::string_view connection_string) : TCPConnecter(connection_string, NETWORK_CONTENT_SERVER_PORT) {}
 
@@ -730,19 +746,17 @@ void ClientNetworkContentSocketHandler::Connect()
 	TCPConnecter::Create<NetworkContentConnecter>(NetworkContentServerConnectionString());
 }
 
-/**
- * Disconnect from the content server.
- */
-NetworkRecvStatus ClientNetworkContentSocketHandler::CloseConnection(bool)
+/** Disconnect from the content server. @copydoc NetworkTCPSocketHandler::CloseConnection */
+NetworkRecvStatus ClientNetworkContentSocketHandler::CloseConnection([[maybe_unused]] bool error)
 {
 	NetworkContentSocketHandler::CloseConnection();
 
-	if (this->sock == INVALID_SOCKET) return NETWORK_RECV_STATUS_OKAY;
+	if (this->sock == INVALID_SOCKET) return NetworkRecvStatus::Okay;
 
 	this->CloseSocket();
 	this->OnDisconnect();
 
-	return NETWORK_RECV_STATUS_OKAY;
+	return NetworkRecvStatus::Okay;
 }
 
 /**
@@ -781,6 +795,7 @@ void ClientNetworkContentSocketHandler::SendReceive()
 /** Timeout after queueing content for it to try to be requested. */
 static constexpr auto CONTENT_QUEUE_TIMEOUT = std::chrono::milliseconds(100);
 
+/** Timer delay requesting content, so it can be batched more efficiently in asynchronous contexts. */
 static TimeoutTimer<TimerWindow> _request_queue_timeout = {CONTENT_QUEUE_TIMEOUT, []() {
 	_network_content_client.RequestQueuedContentInfo();
 }};
@@ -894,7 +909,10 @@ void ClientNetworkContentSocketHandler::UnselectAll()
 	}
 }
 
-/** Toggle the state of a content info and check its dependencies */
+/**
+ * Toggle the state of a content info and check its dependencies.
+ * @param ci The content info to change.
+ */
 void ClientNetworkContentSocketHandler::ToggleSelectedState(const ContentInfo &ci)
 {
 	switch (ci.state) {
@@ -1080,7 +1098,7 @@ void ClientNetworkContentSocketHandler::OnReceiveContentInfo(const ContentInfo &
 	}
 }
 
-void ClientNetworkContentSocketHandler::OnDownloadProgress(const ContentInfo &ci, int bytes)
+void ClientNetworkContentSocketHandler::OnDownloadProgress(const ContentInfo &ci, int64_t bytes)
 {
 	for (size_t i = 0; i < this->callbacks.size(); /* nothing */) {
 		ContentCallback *cb = this->callbacks[i];

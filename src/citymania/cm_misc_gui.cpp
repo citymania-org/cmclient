@@ -23,12 +23,12 @@
 namespace citymania {
 
 static const NWidgetPart _nested_land_info_widgets[] = {
-    NWidget(WWT_PANEL, COLOUR_GREY, WID_LI_BACKGROUND), SetMinimalSize(64, 32), EndContainer(),
+    NWidget(WWT_PANEL, Colours::Grey, WID_LI_BACKGROUND), SetMinimalSize(64, 32), EndContainer(),
 };
 
 static WindowDesc _land_info_desc(
-    WDP_MANUAL, {}, 0, 0,
-    WC_LAND_INFO, WC_NONE,
+    WindowPosition::Manual, {}, 0, 0,
+    WindowClass::LandInfo, WindowClass::None,
     {},
     _nested_land_info_widgets
 );
@@ -70,12 +70,12 @@ public:
 
         Rect ir = r.Shrink(WidgetDimensions::scaled.frametext);
         for (size_t i = 0; i < this->landinfo_data.size(); i++) {
-            DrawString(ir, this->landinfo_data[i], i == 0 ? TC_LIGHT_BLUE : TC_FROMSTRING, SA_HOR_CENTER);
-            ir.top += GetCharacterHeight(FS_NORMAL) + (i == 0 ? WidgetDimensions::scaled.vsep_wide : WidgetDimensions::scaled.vsep_normal);
+            DrawString(ir, this->landinfo_data[i], i == 0 ? TextColour::LightBlue : TextColour::FromString, AlignmentH::Centre);
+            ir.top += GetCharacterHeight(FontSize::Normal) + (i == 0 ? WidgetDimensions::scaled.vsep_wide : WidgetDimensions::scaled.vsep_normal);
         }
 
         if (!this->cargo_acceptance.empty()) {
-            DrawStringMultiLine(ir, this->cargo_acceptance, TC_FROMSTRING, SA_CENTER);
+            DrawStringMultiLine(ir, this->cargo_acceptance, TextColour::FromString, {AlignmentH::Centre, AlignmentV::Middle});
         }
     }
 
@@ -88,7 +88,7 @@ public:
             uint width = GetStringBoundingBox(this->landinfo_data[i]).width + WidgetDimensions::scaled.frametext.Horizontal();
             size.width = std::max(size.width, width);
 
-            size.height += GetCharacterHeight(FS_NORMAL) + (i == 0 ? WidgetDimensions::scaled.vsep_wide : WidgetDimensions::scaled.vsep_normal);
+            size.height += GetCharacterHeight(FontSize::Normal) + (i == 0 ? WidgetDimensions::scaled.vsep_wide : WidgetDimensions::scaled.vsep_normal);
         }
 
         if (!this->cargo_acceptance.empty()) {
@@ -104,22 +104,21 @@ public:
         this->flags.Reset(WindowFlag::WhiteBorder);
 
 #if defined(_DEBUG)
-#   define LANDINFOD_LEVEL 0
+        static constexpr Severity severity = Severity::Critical;
 #else
-#   define LANDINFOD_LEVEL 1
+        static constexpr Severity severity = Severity::Error;
 #endif
-        Debug(misc, LANDINFOD_LEVEL, "TILE: 0x{:x} ({},{})", (TileIndex)tile, TileX(tile), TileY(tile));
-        Debug(misc, LANDINFOD_LEVEL, "type   = 0x{:x}", tile.type());
-        Debug(misc, LANDINFOD_LEVEL, "height = 0x{:x}", tile.height());
-        Debug(misc, LANDINFOD_LEVEL, "m1     = 0x{:x}", tile.m1());
-        Debug(misc, LANDINFOD_LEVEL, "m2     = 0x{:x}", tile.m2());
-        Debug(misc, LANDINFOD_LEVEL, "m3     = 0x{:x}", tile.m3());
-        Debug(misc, LANDINFOD_LEVEL, "m4     = 0x{:x}", tile.m4());
-        Debug(misc, LANDINFOD_LEVEL, "m5     = 0x{:x}", tile.m5());
-        Debug(misc, LANDINFOD_LEVEL, "m6     = 0x{:x}", tile.m6());
-        Debug(misc, LANDINFOD_LEVEL, "m7     = 0x{:x}", tile.m7());
-        Debug(misc, LANDINFOD_LEVEL, "m8     = 0x{:x}", tile.m8());
-#undef LANDINFOD_LEVEL
+        Debug(Facility::Misc, severity, "TILE: 0x{:x} ({},{})", (TileIndex)tile, TileX(tile), TileY(tile));
+        Debug(Facility::Misc, severity, "type   = 0x{:x}", tile.type());
+        Debug(Facility::Misc, severity, "height = 0x{:x}", tile.height());
+        Debug(Facility::Misc, severity, "m1     = 0x{:x}", tile.m1());
+        Debug(Facility::Misc, severity, "m2     = 0x{:x}", tile.m2());
+        Debug(Facility::Misc, severity, "m3     = 0x{:x}", tile.m3());
+        Debug(Facility::Misc, severity, "m4     = 0x{:x}", tile.m4());
+        Debug(Facility::Misc, severity, "m5     = 0x{:x}", tile.m5());
+        Debug(Facility::Misc, severity, "m6     = 0x{:x}", tile.m6());
+        Debug(Facility::Misc, severity, "m7     = 0x{:x}", tile.m7());
+        Debug(Facility::Misc, severity, "m8     = 0x{:x}", tile.m8());
     }
 
     void OnInit() override
@@ -133,7 +132,8 @@ public:
         td.owner_type[0] = STR_LAND_AREA_INFORMATION_OWNER; // At least one owner is displayed, though it might be "N/A".
 
         CargoArray acceptance{};
-        AddAcceptedCargo(tile, acceptance, nullptr);
+        CargoTypes always_accepted{};
+        AddAcceptedCargo(tile, acceptance, always_accepted);
         GetTileDesc(tile, td);
 
         this->landinfo_data.clear();
@@ -157,7 +157,7 @@ public:
         Company *c = Company::GetIfValid(_local_company);
         if (c != nullptr) {
             assert(_current_company == _local_company);
-            CommandCost costclear = Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::QueryCost, tile);
+            CommandCost costclear = Command<Commands::LandscapeClear>::Do(DoCommandFlag::QueryCost, tile);
             if (costclear.Succeeded()) {
                 Money cost = costclear.GetCost();
                 StringID str;
@@ -225,7 +225,7 @@ public:
 
         /* Rail speed limit */
         if (td.rail_speed != 0) {
-            this->landinfo_data.push_back(GetString(STR_LANG_AREA_INFORMATION_RAIL_SPEED_LIMIT, PackVelocity(td.rail_speed, VEH_TRAIN)));
+            this->landinfo_data.push_back(GetString(STR_LANG_AREA_INFORMATION_RAIL_SPEED_LIMIT, PackVelocity(td.rail_speed, VehicleType::Train)));
         }
 
         /* Road type name */
@@ -235,7 +235,7 @@ public:
 
         /* Road speed limit */
         if (td.road_speed != 0) {
-            this->landinfo_data.push_back(GetString(STR_LANG_AREA_INFORMATION_ROAD_SPEED_LIMIT, PackVelocity(td.road_speed, VEH_ROAD)));
+            this->landinfo_data.push_back(GetString(STR_LANG_AREA_INFORMATION_ROAD_SPEED_LIMIT, PackVelocity(td.road_speed, VehicleType::Road)));
         }
 
         /* Tram type name */
@@ -245,7 +245,7 @@ public:
 
         /* Tram speed limit */
         if (td.tram_speed != 0) {
-            this->landinfo_data.push_back(GetString(STR_LANG_AREA_INFORMATION_TRAM_SPEED_LIMIT, PackVelocity(td.tram_speed, VEH_ROAD)));
+            this->landinfo_data.push_back(GetString(STR_LANG_AREA_INFORMATION_TRAM_SPEED_LIMIT, PackVelocity(td.tram_speed, VehicleType::Road)));
         }
 
         /* Tile protection status */
@@ -307,7 +307,7 @@ void ShowLandInfo(TileIndex tile, TileIndex end_tile)
     if (tile == last_tooltip_tile) return;
     last_tooltip_tile = tile;
 
-    CloseWindowById(WC_LAND_INFO, 0);
+    CloseWindowById(WindowClass::LandInfo, 0);
     if (tile == INVALID_TILE) return;
     new LandInfoWindow(tile, end_tile);
 }

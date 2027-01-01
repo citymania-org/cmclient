@@ -145,7 +145,7 @@ public:
     Type type;
     SpriteID palette;
 
-    union {
+    struct {
         struct {
             struct {
                 DiagDirection ddir;
@@ -276,7 +276,7 @@ public:
         };
         Type type;
         TileIndexDiffC tdiff;
-        union {
+        struct {
             struct {
                 struct {
                     DiagDirection ddir;
@@ -384,12 +384,12 @@ public:
     Type type = Type::NONE;
     TileIndex tile = INVALID_TILE;
     TileIndex end_tile = INVALID_TILE;
-    Trackdir trackdir = INVALID_TRACKDIR;
+    Trackdir trackdir = Trackdir::Invalid;
     TileIndex tile2 = INVALID_TILE;
     TileIndex end_tile2 = INVALID_TILE;
-    Trackdir trackdir2 = INVALID_TRACKDIR;
-    Axis axis = INVALID_AXIS;
-    DiagDirection ddir = INVALID_DIAGDIR;
+    Trackdir trackdir2 = Trackdir::Invalid;
+    Axis axis = Axis::Invalid;
+    DiagDirection ddir = DiagDirection::Invalid;
     RoadType roadtype = INVALID_ROADTYPE;
     bool is_truck = false;
     RoadStopClassID road_stop_spec_class;
