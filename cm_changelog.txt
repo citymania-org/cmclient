@@ -74,6 +74,9 @@ This is usable for any OpenTTD servers
 
 == CHANGELOG ==
 
+*** 16.0 ***
+- Updated to OpenTTD 16.0.
+
 *** 15.3 ***
 - With new join allow to join stations by clicking on their signs (especially useful for deleted ones).
 - Highlight joining station when hovering it in picker window.
